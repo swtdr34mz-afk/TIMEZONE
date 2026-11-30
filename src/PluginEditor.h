@@ -38,10 +38,13 @@ public:
     juce::Image get(int era);      /* (null while it is still being decoded) */
     void want(int era);            /* this one next */
     bool ready(int era);
+    bool partsReady(int era);      /* its knobs and footswitches traced (src/Metal.cpp) */
+    void stop();                   /* (the thread ended: with the last window) */
 private:
     void run();
     std::mutex lock;
     juce::Image img[tz_layout::ERAS];
+    bool parts[tz_layout::ERAS] = {};
     int next = -1;
     std::atomic<bool> quit{ false };
     std::thread worker;
@@ -77,8 +80,8 @@ protected:
     float startV = 0.0f;
 };
 
-/* a knob: its picture is in the panel's; this draws its pointer (each era its own: a pink groove, a silver inlay,
-   white paint ...) and takes the mouse */
+/* a knob: traced in 3D, each era its own material (src/Metal.cpp); this draws it and its pointer (each era its own:
+   a pink groove, a silver inlay, white paint ...) and takes the mouse */
 class Knob : public Control
 {
 public:
@@ -92,6 +95,7 @@ public:
     void mouseWheelMove(const juce::MouseEvent &, const juce::MouseWheelDetails &) override;
     const int index;
 private:
+    void paintEra(juce::Graphics &g, int era, float alpha, float norm);
     Panel &panel;
 };
 
@@ -204,6 +208,7 @@ private:
     struct Cache { juce::Image img; int era = -1; };
     Cache cache[2];
     juce::uint32 movedAt = 0, fadeStart = 0;
+    bool partsShown = false;
     float ledLevel[5] = {};
     int lastTouched = -1;
     juce::uint32 touchedAt = 0, messageAt = 0;
@@ -248,7 +253,7 @@ private:
 
 } // namespace tz_ui
 
-class TzEditor : public juce::AudioProcessorEditor
+class TzEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
     explicit TzEditor(TzProcessor &);
@@ -265,5 +270,10 @@ private:
     tz_ui::StudioView studio;
     szoom::Driver zoom{ *this, panel, (float)tz_ui::Panel::W, (float)tz_ui::Panel::H, juce::Colour(0xff00f6ff), juce::Colour(0xffd9fbfc), &panel.sharp };
     bool ready = false;
+    /* once it is on the screen: does it fit? (some hosts, FL Studio on a scaled Windows display, blow the window up
+       by the display's scale on top of ours) */
+    void timerCallback() override;
+    bool firstOpen = false;
+    int fitChecks = 0, shownChecks = 0;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(TzEditor)
 };

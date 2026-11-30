@@ -5,6 +5,13 @@ The newest first. To release a new version: raise the number in VERSION and put 
 release is made by itself (auto-release.yml), the downloads are built into it, and the website and the Discord post
 follow.
 
+## 0.1.1
+- New footswitches: real nickel 3PDT switches, traced in 3D - washer, hex nut, threaded bushing, a cap scratched by shoes.
+- The knobs turn for real: knurl, scratches and the pattern on the caps turn with them, the light stays where it is.
+- The window fits the screen when it first opens, also in FL Studio on a scaled Windows display (it opened far too big).
+- New knobs, traced in 3D in every era: black anodized with a diamond-cut edge (KLAR), polished spun aluminium (NEON), coloured plastic (KONFETTI), frosted ice (CHROM), chrome with a mother-of-pearl top (STERNSTAUB).
+- The Mac download is here: built on Apple Silicon, still one universal installer for Apple Silicon and Intel Macs.
+
 ## 0.1.0
 - First version: a stereo reverb pedal in five eras - KLAR (modern), NEON (80s), KONFETTI (90s), CHROM (2000s), STERNSTAUB (ambient) - each its own sound and its own pedal, crossfading in half a second while the tail rings on.
 - Three reverbs at once, MORPH crossfading them: a plate, a hall of 16 lines with early reflections from a computed room, and a blooming cosmos of 16 longer lines.

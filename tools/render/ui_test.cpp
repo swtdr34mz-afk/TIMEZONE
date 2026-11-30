@@ -148,7 +148,7 @@ int main()
         panel.setEraNow(ERA_KLAR);
         proc.setValue(P_ERA, (float)ERA_NEON);
         panel.refresh();
-        while (!ed.getPanel().art.ready(ERA_NEON)) juce::Thread::sleep(5);
+        while (!ed.getPanel().art.ready(ERA_NEON) || !ed.getPanel().art.partsReady(ERA_NEON)) juce::Thread::sleep(5);
         panel.refresh();
         t += 250; panel.refresh();
         float mid = panel.fade;
