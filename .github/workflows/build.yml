@@ -1,0 +1,194 @@
+# Builds TIMEZONE for Windows (VST3), the Mac (VST3, AU, Standalone; Apple Silicon and Intel) and Linux (VST3, LV2,
+# Standalone) on every push, checks it with pluginval, runs the engine's tests and renders the panel.
+# The zips are under the run's "Artifacts"; a tag v* (or a release published on GitHub) also puts them in its release.
+name: build
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+env:
+  LINUX_DEPS: >-
+    libasound2-dev libjack-jackd2-dev libx11-dev libxext-dev libxrandr-dev libxinerama-dev libxcursor-dev
+    libxcomposite-dev libxrender-dev libfreetype-dev libfontconfig1-dev libgl1-mesa-dev ninja-build
+
+jobs:
+  # the engine's tests (tests/demo.c): the decay as set in all three reverbs, the same at every sample rate, every
+  # preset stable, FREEZE in every era, the eras' X, DIVE, BREATHE, TRAVEL, ECHO, SWELL, the crossfade, the CPU; WAVs
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: build and run
+        run: |
+          cd tests && mkdir -p out
+          cc -O2 -Wall -o demo demo.c ../dsp/timezone.c ../dsp/params.c ../dsp/presets.c -lm
+          ./demo
+      - name: and with the address sanitizer
+        run: |
+          cd tests && mkdir -p out
+          cc -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -o demo-asan demo.c ../dsp/timezone.c ../dsp/params.c ../dsp/presets.c -lm
+          ASAN_OPTIONS=detect_leaks=1 ./demo-asan > /dev/null || (./demo-asan | tail -40; exit 1)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TIMEZONE-demo-sounds
+          path: tests/out/*.wav
+
+  # the panel as a picture in every era, the studio view, a section zoomed (tools/render): the look checked without a
+  # DAW; the window's size, the views, the state, the presets, the footswitches and the panel's parts (none overlapping)
+  panel:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: dependencies
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq $LINUX_DEPS xvfb
+      - name: render
+        run: |
+          cmake -S tools/render -B build-render -G Ninja
+          cmake --build build-render --target tz_render tz_ui_test
+          mkdir -p shots
+          r=build-render/tz_render_artefacts/Release/tz_render
+          for e in 0 1 2 3 4; do xvfb-run -a $r shots/panel-$e.png $e -1 1.0; done
+          xvfb-run -a $r shots/studio.png studio -1 1.0
+          xvfb-run -a $r shots/zoom-morph.png 1 -1 1.0 1
+          xvfb-run -a build-render/tz_ui_test_artefacts/Release/tz_ui_test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TIMEZONE-panel
+          path: shots/*.png
+
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: Windows
+          - os: macos-15-intel
+            name: macOS
+          - os: ubuntu-22.04
+            name: Linux
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq $LINUX_DEPS
+
+      - name: configure
+        shell: bash
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: build
+        shell: bash
+        run: cmake --build build --config Release --parallel 4
+
+      - name: pluginval (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip -OutFile pluginval.zip
+          Expand-Archive pluginval.zip -DestinationPath pluginval
+          $p = Start-Process -FilePath pluginval/pluginval.exe -ArgumentList '--strictness-level','8','--timeout-ms','600000','--output-dir','pluginval-log','--validate','"build/Timezone_artefacts/Release/VST3/TIMEZONE.vst3"' -Wait -PassThru -NoNewWindow
+          Get-ChildItem pluginval-log -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName | Select-Object -Last 60 }
+          if ($p.ExitCode -ne 0) { throw "pluginval failed ($($p.ExitCode))" }
+
+      - name: pluginval (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          curl -sSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Linux.zip
+          unzip -q pluginval.zip
+          # (pluginval now and then crashes on the runners' virtual display for no reason of the plugin's: up to three tries)
+          ok=0
+          for i in 1 2 3; do
+            if xvfb-run -a ./pluginval --strictness-level 8 --timeout-ms 600000 --validate "build/Timezone_artefacts/Release/VST3/TIMEZONE.vst3"; then ok=1; break; fi
+            echo "pluginval run $i failed, again"
+          done
+          [ $ok = 1 ]
+
+      # Windows: the VST3 only (no standalone .exe: Windows Defender flags unsigned ones)
+      - name: package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $a = "build/Timezone_artefacts/Release"
+          $o = "TIMEZONE-Windows"
+          New-Item -ItemType Directory -Force $o | Out-Null
+          Copy-Item -Recurse "$a/VST3/TIMEZONE.vst3" $o/
+          Copy-Item README.md $o/
+          Compress-Archive -Path $o -DestinationPath TIMEZONE-Windows.zip
+
+      - name: auval (macOS)
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        shell: bash
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "build/Timezone_artefacts/Release/AU/TIMEZONE.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          auval -v aumf Tmzn Swtd
+
+      - name: package (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          a="build/Timezone_artefacts/Release"
+          o=TIMEZONE-macOS
+          mkdir -p $o
+          cp -R "$a/VST3/TIMEZONE.vst3" "$a/AU/TIMEZONE.component" "$a/Standalone/TIMEZONE.app" $o/
+          for b in $o/*.vst3 $o/*.component $o/*.app; do codesign --force --deep -s - "$b"; done
+          lipo -info "$o/TIMEZONE.vst3/Contents/MacOS/TIMEZONE"
+          cp README.md $o/
+          ditto -c -k --sequesterRsrc --keepParent $o $o.zip
+          # the installer: VST3, AU and app in their folders, no xattr step (packaging/macos/build_pkg.sh)
+          packaging/macos/build_pkg.sh "$o" "$o.pkg"
+
+      - name: package (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          a="build/Timezone_artefacts/Release"
+          o=TIMEZONE-Linux
+          mkdir -p $o
+          cp -R "$a/VST3/TIMEZONE.vst3" "$a/LV2/TIMEZONE.lv2" "$a/Standalone/TIMEZONE" $o/
+          cp README.md $o/
+          tar czf $o.tar.gz $o
+
+      - name: version in the file names
+        # (users see which version they have: TIMEZONE-0.2.0-Windows.zip; the plugins inside keep their names, so
+        #  projects still find them)
+        shell: bash
+        run: |
+          v=$(tr -d ' \r\n' < VERSION 2>/dev/null || true)
+          for f in *-Windows.zip *-macOS.zip *-macOS.pkg *-Linux.tar.gz; do
+            [ -e "$f" ] || continue
+            case "$f" in *-"$v"-*) continue ;; esac
+            mv -v "$f" "${f%-*}-$v-${f##*-}"
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TIMEZONE-${{ matrix.name }}
+          path: |
+            TIMEZONE-*.zip
+            TIMEZONE-*.tar.gz
+            TIMEZONE-*.pkg
+
+      - name: release
+        if: startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'release' || github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            TIMEZONE-*.zip
+            TIMEZONE-*.tar.gz
+            TIMEZONE-*.pkg
