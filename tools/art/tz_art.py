@@ -476,6 +476,21 @@ K_OBL = 0.30      # the eye sees the knobs a little from the front: a unit of he
 
 
 def knob3d(cx, cy, r, ang, seed, hk=34, style="chrome", big=False):
+    """(for the plugin the knob itself is traced in 3D at run time, src/Metal.cpp: here only its record and its
+    footprint kept free of dust - the panel under it is left bare)"""
+    if not PLUGIN:
+        return _knob3d(cx, cy, r, ang, seed, hk, style, big)
+    pad = r * 1.35
+    y0, y1 = int(max(0, (cy - pad - K_OBL * hk - 6) * S)), int(min(H, (cy + pad) * S))
+    x0, x1 = int(max(0, (cx - pad) * S)), int(min(W, (cx + pad) * S))
+    sl = (slice(y0, y1), slice(x0, x1))
+    keep = [(a, a[sl].copy()) for a in (Hm, alb, metal, ks, gl, coat, emis, flake, onrm, ow, aniso, tang)]
+    _knob3d(cx, cy, r, ang, seed, hk, style, big)
+    for a, k in keep:
+        a[sl] = k
+
+
+def _knob3d(cx, cy, r, ang, seed, hk=34, style="chrome", big=False):
     """a real knob: a flange (skirt) at its foot, a knurled body, a cap with a turned chamfer; seen slightly from the
     front so its knurled side shows below the cap. Each one its own: knurl count, phase, tint, tilt, scratches."""
     rs = np.random.default_rng(seed)
@@ -814,7 +829,8 @@ def footswitch(cx, cy, seed):
     hc = 30 + 18 * np.sqrt(np.clip(1 - u ** 2.2, 0, 1)) - 1.2 * knurl * (u > 0.82)
     h = np.maximum.reduce([hw, hn, hbus, hc * capm])
     m = np.maximum.reduce([wsh, nut, bus, capm])
-    put(m, h=40 + h, a=np.array([0.88, 0.88, 0.9], np.float32) * rs.uniform(0.94, 1.0), m=1.0, k=2.0, g=1200)
+    if not PLUGIN:      # (for the plugin the footswitch is traced in 3D at run time, src/Metal.cpp)
+        put(m, h=40 + h, a=np.array([0.88, 0.88, 0.9], np.float32) * rs.uniform(0.94, 1.0), m=1.0, k=2.0, g=1200)
     # boot scuffs round it on the panel
     sc = np.zeros((H, W), np.float32)
     for _ in range(30):

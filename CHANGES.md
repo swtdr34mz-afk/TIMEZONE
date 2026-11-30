@@ -6,6 +6,8 @@ release is made by itself (auto-release.yml), the downloads are built into it, a
 follow.
 
 ## 0.1.1
+- New footswitches: real nickel 3PDT switches, traced in 3D - washer, hex nut, threaded bushing, a cap scratched by shoes.
+- New knobs, traced in 3D in every era: black anodized with a diamond-cut edge (KLAR), polished spun aluminium (NEON), coloured plastic (KONFETTI), frosted ice (CHROM), chrome with a mother-of-pearl top (STERNSTAUB).
 - The Mac download is here: built on Apple Silicon, still one universal installer for Apple Silicon and Intel Macs.
 
 ## 0.1.0

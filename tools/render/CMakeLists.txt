@@ -16,7 +16,7 @@ else()
 endif()
 set(R ${CMAKE_CURRENT_SOURCE_DIR}/../..)
 file(STRINGS ${R}/VERSION TZ_VERSION LIMIT_COUNT 1)
-set(TZ_SOURCES ${R}/src/PluginProcessor.cpp ${R}/src/PluginEditor.cpp ${R}/dsp/timezone.c ${R}/dsp/params.c ${R}/dsp/presets.c)
+set(TZ_SOURCES ${R}/src/PluginProcessor.cpp ${R}/src/PluginEditor.cpp ${R}/src/Metal.cpp ${R}/dsp/timezone.c ${R}/dsp/params.c ${R}/dsp/presets.c)
 juce_add_binary_data(TZRenderData SOURCES ${R}/fonts/SpaceGrotesk-Medium.ttf ${R}/fonts/SpaceGrotesk-Bold.ttf ${R}/fonts/JetBrainsMono-Bold.ttf
     ${R}/art/klar.jpg ${R}/art/neon.jpg ${R}/art/konfetti.jpg ${R}/art/chrom.jpg ${R}/art/sternstaub.jpg)
 set(TZ_DEFS
@@ -26,7 +26,7 @@ set(TZ_DEFS
     JUCE_USE_XRANDR=0 JUCE_USE_XINERAMA=0 JUCE_USE_XSHM=0 JUCE_USE_XRENDER=0 JUCE_USE_XCURSOR=0
     JUCE_MODAL_LOOPS_PERMITTED=0)
 
-foreach(tool tz_render tz_ui_test tz_teaser tz_clip)
+foreach(tool tz_render tz_ui_test tz_teaser tz_clip tz_metal_test)
     string(REPLACE "tz_" "" src ${tool})
     if(src STREQUAL "ui_test")
         set(src ui_test)

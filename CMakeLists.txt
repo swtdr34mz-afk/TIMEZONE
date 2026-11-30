@@ -77,6 +77,7 @@ juce_add_binary_data(TZData SOURCES
 target_sources(Timezone PRIVATE
     src/PluginProcessor.cpp
     src/PluginEditor.cpp
+    src/Metal.cpp
     dsp/timezone.c
     dsp/params.c
     dsp/presets.c)

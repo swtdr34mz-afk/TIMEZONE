@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 swtdr34mz (TIMEZONE) */
 #include "PluginEditor.h"
+#include "Metal.h"
 #include "BinaryData.h"
 #include <cmath>
 
@@ -120,20 +121,84 @@ Fonts &Fonts::get()
     return *fonts;
 }
 void Fonts::release() { delete fonts; fonts = nullptr; }
-UiResources::~UiResources() { Fonts::release(); }
+UiResources::~UiResources()
+{
+    Fonts::release();
+    art.stop();
+    tz_metal::release();
+}
 juce::Font Fonts::label(float h) const { return juce::Font(juce::FontOptions(regular).withHeight(h)); }
 juce::Font Fonts::heavy(float h) const { return juce::Font(juce::FontOptions(bold).withHeight(h)); }
 juce::Font Fonts::code(float h) const { return juce::Font(juce::FontOptions(mono).withHeight(h)); }
 
 /* -------------------------------------------------------------------------------------- art --- */
+/* ----------------------------------------------------------------------- the traced parts --- */
+/* the knobs and footswitches are solids traced in light (src/Metal.cpp): made once per era, kept for all windows */
+namespace parts {
+constexpr float SC = 2.5f;                                         /* their pixels per panel unit (as the art's) */
+constexpr float FS_K = 2.0f;                                       /* the footswitch's units per its model's unit */
+/* the panel's colour round them, each era (it shows in the metal) */
+static const juce::uint32 UNDER[5] = { 0xff2e2e2d, 0xff2d2a2c, 0xff302e30, 0xffbcc4c6, 0xff5a3a62 };
+inline juce::Colour under(int e) { return juce::Colour(UNDER[e]); }
+inline float radius(int i) { return tz_layout::KNOB[0][i].r * 1.02f; }
+inline float height(int i) { return 0.62f * radius(i); }
+/* the knob's picture, in panel units */
+inline juce::Rectangle<float> knobBox(int i)
+{
+    const auto &c = tz_layout::KNOB[0][i];
+    const float R = radius(i), Hk = height(i);
+    return { c.cx - R - 14.0f, c.cy - R - Hk * 0.5f - 6.0f, 2.0f * R + 34.0f, 2.0f * R + Hk * 0.5f + 26.0f };
+}
+inline juce::Rectangle<float> footBox(int i)
+{
+    const auto &f = tz_layout::FOOT[i];
+    return { f.x - 40.0f * FS_K, f.y - 60.0f * FS_K, 88.0f * FS_K, 106.0f * FS_K };
+}
+/* each knob its own: the plastic's colour (as the art had it), how worn */
+inline juce::Colour tint(int e, int i)
+{
+    static const float PLASTIC[6][3] = { { 0.93f, 0.50f, 0.64f }, { 0.40f, 0.80f, 0.70f }, { 0.96f, 0.78f, 0.32f }, { 0.60f, 0.52f, 0.88f }, { 0.28f, 0.66f, 0.76f }, { 0.95f, 0.62f, 0.40f } };
+    static const float FROST[4][3] = { { 0.50f, 0.72f, 0.92f }, { 0.62f, 0.78f, 0.90f }, { 0.60f, 0.62f, 0.92f }, { 0.50f, 0.82f, 0.86f } };
+    const int seed = i < 8 ? 100 + i : 300 + (i - 8);
+    const int st = tz_layout::KNOB[e][i].style;
+    const float *c = st == tz_layout::ST_PLASTIC ? PLASTIC[seed % 6] : st == tz_layout::ST_FROST ? FROST[seed % 4] : nullptr;
+    if (c == nullptr) return juce::Colours::white;
+    const float k = st == tz_layout::ST_PLASTIC ? 0.86f : 0.92f;
+    return juce::Colour::fromFloatRGBA(c[0] * k, c[1] * k, c[2] * k, 1.0f);
+}
+inline float wear(int e, int i)
+{
+    static const float W[5] = { 0.45f, 0.25f, 0.3f, 0.15f, 0.2f };
+    return juce::jlimit(0.0f, 1.0f, W[e] + 0.25f * (float)((i * 37 + e * 11) % 7) / 6.0f - 0.1f);
+}
+inline juce::Image knob(int e, int i, bool onlyIfReady)
+{
+    return tz_metal::knob(radius(i), e * 16 + i, wear(e, i), tz_layout::KNOB[e][i].style, tint(e, i), under(e), SC, onlyIfReady);
+}
+inline juce::Image foot(int e, int i, bool down, bool onlyIfReady)
+{
+    return tz_metal::footswitch(down, 1 + i * 2, under(e), SC * FS_K, onlyIfReady);
+}
+/* all of one era's (on the art's thread); false: stopped */
+inline bool traceAll(int e, const std::atomic<bool> &quit)
+{
+    for (int i = 0; i < tz_layout::KNOBS; i++) { if (quit) return false; knob(e, i, false); }
+    for (int i = 0; i < 3; i++)
+        for (int d = 0; d < 2; d++) { if (quit) return false; foot(e, i, d == 1, false); }
+    return true;
+}
+} // namespace parts
+
 Art::Art() { worker = std::thread([this] { run(); }); }
-Art::~Art()
+Art::~Art() { stop(); }
+void Art::stop()
 {
     quit = true;
     if (worker.joinable()) worker.join();
 }
 void Art::want(int era) { std::lock_guard<std::mutex> l(lock); next = era; }
 bool Art::ready(int era) { std::lock_guard<std::mutex> l(lock); return img[era].isValid(); }
+bool Art::partsReady(int era) { std::lock_guard<std::mutex> l(lock); return parts[era]; }
 juce::Image Art::get(int era)
 {
     {
@@ -144,15 +209,26 @@ juce::Image Art::get(int era)
 }
 void Art::run()
 {
+    /* the era wanted first - its picture, then its parts - then the others' pictures, then their parts */
     while (!quit) {
         int e = -1;
+        bool trace = false;
         {
             std::lock_guard<std::mutex> l(lock);
             if (next >= 0 && !img[next].isValid()) e = next;
+            else if (next >= 0 && !parts[next]) e = next, trace = true;
             for (int k = 0; k < L::ERAS && e < 0; k++)
                 if (!img[k].isValid()) e = k;
+            for (int k = 0; k < L::ERAS && e < 0; k++)
+                if (!parts[k]) e = k, trace = true;
         }
         if (e < 0) return;
+        if (trace) {
+            if (!parts::traceAll(e, quit)) return;
+            std::lock_guard<std::mutex> l(lock);
+            parts[e] = true;
+            continue;
+        }
         int size = 0;
         const void *data = artData(e, size);
         auto decoded = juce::ImageFileFormat::loadFrom(data, (size_t)size);
@@ -194,16 +270,15 @@ bool Control::changed()
 /* ------------------------------------------------------------------------------------- knob --- */
 Knob::Knob(Panel &p, int i, int pr) : Control(p.proc, pr, [&p](int x) { p.touched(x); }), index(i), panel(p)
 {
-    const auto &c = L::KNOB[0][i];
-    float half = c.r * 1.1f + 6.0f, up = c.big ? 16.0f : 11.0f;
-    setBounds(juce::Rectangle<float>(c.cx - half, c.cy - half - up, half * 2.0f, half * 2.0f + up).getSmallestIntegerContainer());
+    setBounds(parts::knobBox(i).getSmallestIntegerContainer());
     setMouseCursor(juce::MouseCursor::UpDownResizeCursor);
     setRepaintsOnMouseActivity(false);
 }
 bool Knob::hitTest(int x, int y)
 {
-    const auto &c = L::KNOB[panel.era][index];
-    return P2((float)x + (float)getX(), (float)y + (float)getY()).getDistanceFrom({ c.cx, c.cy - 6.0f }) < c.r * 1.08f;
+    const auto &c = L::KNOB[0][index];
+    const float R = parts::radius(index);
+    return P2((float)x + (float)getX(), (float)y + (float)getY()).getDistanceFrom({ c.cx, c.cy - parts::height(index) * 0.3f }) < R * 1.06f;
 }
 
 /* the pointer of a knob as each era makes it */
@@ -256,9 +331,24 @@ static void pointer(juce::Graphics &g, const L::KnobCap &c, float norm, P2 off, 
 void Knob::paint(juce::Graphics &g)
 {
     float norm = value() / std::max(0.001f, hi());
-    const P2 off = getPosition().toFloat();
-    if (panel.fade < 1.0f) pointer(g, L::KNOB[panel.fromEra][index], norm, off, 1.0f - panel.fade);
-    pointer(g, L::KNOB[panel.era][index], norm, off, panel.fade);
+    if (panel.fade < 1.0f) paintEra(g, panel.fromEra, 1.0f, norm);
+    paintEra(g, panel.era, panel.fade, norm);
+}
+/* one era's knob: the traced solid (its picture fills this component), its pointer on its top */
+void Knob::paintEra(juce::Graphics &g, int e, float alpha, float norm)
+{
+    if (alpha < 0.01f) return;
+    auto img = parts::knob(e, index, true);
+    if (!img.isValid()) return;                      /* (still being traced: a moment after the window opens) */
+    g.setOpacity(alpha);
+    g.drawImage(img, getLocalBounds().toFloat(), juce::RectanglePlacement::stretchToFit);
+    g.setOpacity(1.0f);
+    /* the pointer on the top: its centre half the knob's height up (as the eye sees it), the flat top 0.85 R round */
+    L::KnobCap c = L::KNOB[e][index];
+    const float R = parts::radius(index);
+    c.capx = c.cx; c.capy = c.cy - parts::height(index) * 0.5f;
+    c.rc = 0.85f * R; c.e = 0.0f; c.r = R;
+    pointer(g, c, norm, getPosition().toFloat(), alpha);
 }
 void Knob::mouseDown(const juce::MouseEvent &e) { if (hostMenu(e)) return; startV = value(); begin(); }
 void Knob::mouseDrag(const juce::MouseEvent &e)
@@ -282,22 +372,27 @@ void Knob::mouseWheelMove(const juce::MouseEvent &, const juce::MouseWheelDetail
 /* ------------------------------------------------------------------------------- footswitch --- */
 FootSwitch::FootSwitch(Panel &p, int i) : index(i), panel(p)
 {
-    const auto &f = L::FOOT[i];
-    setBounds(juce::Rectangle<float>(f.x - 54.0f, f.y - 54.0f, 108.0f, 108.0f).getSmallestIntegerContainer());
+    setBounds(parts::footBox(i).getSmallestIntegerContainer());
     setMouseCursor(juce::MouseCursor::PointingHandCursor);
 }
-bool FootSwitch::hitTest(int x, int y) { return P2((float)x, (float)y).getDistanceFrom(getLocalBounds().toFloat().getCentre()) < 52.0f; }
+bool FootSwitch::hitTest(int x, int y)
+{
+    const auto &f = L::FOOT[index];
+    return P2((float)x + (float)getX(), (float)y + (float)getY()).getDistanceFrom({ f.x, f.y - 20.0f }) < 54.0f;
+}
+/* the nickel footswitch, traced (src/Metal.cpp) - pressed, its cap goes down */
 void FootSwitch::paint(juce::Graphics &g)
 {
-    if (!down) return;
-    /* pressed: the cap goes down, out of the light */
-    auto c = getLocalBounds().toFloat().getCentre();
-    const float r = L::FOOT[index].r + 1.0f;
-    juce::ColourGradient sh(Colour(0x70000000), c.x - r * 0.4f, c.y - r * 0.5f, Colour(0x18000000), c.x + r * 0.5f, c.y + r * 0.6f, false);
-    g.setGradientFill(sh);
-    g.fillEllipse(c.x - r, c.y - r, r * 2.0f, r * 2.0f);
-    g.setColour(Colour(0x50000000));
-    g.drawEllipse(c.x - r - 1.0f, c.y - r - 1.0f, r * 2.0f + 2.0f, r * 2.0f + 2.0f, 2.0f);
+    auto draw = [&](int e, float alpha) {
+        if (alpha < 0.01f) return;
+        auto img = parts::foot(e, index, down, true);
+        if (!img.isValid()) return;
+        g.setOpacity(alpha);
+        g.drawImage(img, parts::footBox(index) - getPosition().toFloat(), juce::RectanglePlacement::stretchToFit);
+    };
+    if (panel.fade < 1.0f) draw(panel.fromEra, 1.0f);
+    draw(panel.era, panel.fade);
+    g.setOpacity(1.0f);
 }
 static int footParam(int i) { return i == 0 ? P_BYPASS : i == 1 ? P_FREEZE : P_DIVE; }
 void FootSwitch::mouseDown(const juce::MouseEvent &e)
@@ -544,7 +639,9 @@ void Panel::setEraNow(int e)
     era = fromEra = juce::jlimit(0, L::ERAS - 1, e);
     fade = 1.0f;
     art.want(era);
-    while (!art.ready(era)) juce::Thread::sleep(5);
+    while (!art.ready(era) || !art.partsReady(era)) juce::Thread::sleep(5);
+    for (auto *k : knobs) k->repaint();
+    for (auto *f : feet) f->repaint();
     repaint();
 }
 
@@ -649,7 +746,7 @@ void Panel::timerCallback()
         updateDisplay();
     }
     if (fade < 1.0f) {
-        if (art.ready(era) && art.ready(fromEra)) {
+        if (art.ready(era) && art.ready(fromEra) && art.partsReady(era)) {
             if (fadeStart == 0) fadeStart = now();
             float t = juce::jlimit(0.0f, 1.0f, (float)(now() - fadeStart) / 500.0f);
             fade = t * t * (3.0f - 2.0f * t);
@@ -657,9 +754,16 @@ void Panel::timerCallback()
         }
         repaint();
         for (auto *k : knobs) k->repaint();
+        for (auto *f : feet) f->repaint();
         display.repaint();
     } else {
         for (auto *k : knobs) if (k->changed()) k->repaint();
+    }
+    /* the knobs and footswitches traced (a moment after the first window opens): shown */
+    if (art.partsReady(era) != partsShown) {
+        partsShown = !partsShown;
+        for (auto *k : knobs) k->repaint();
+        for (auto *f : feet) f->repaint();
     }
     /* resized and now at rest: the pictures sharp again */
     if (movedAt != 0 && now() - movedAt > 260) { movedAt = 0; repaint(); }
@@ -786,10 +890,11 @@ std::vector<std::pair<juce::String, juce::Rectangle<float>>> Panel::parts() cons
     std::vector<std::pair<juce::String, juce::Rectangle<float>>> v;
     for (auto *k : knobs) {
         const auto &c = L::KNOB[0][k->index];
-        v.push_back({ "knob " + tzParamName(k->param), juce::Rectangle<float>(c.cx - c.r * 1.08f, c.cy - 6.0f - c.r * 1.08f, c.r * 2.16f, c.r * 2.16f) });
+        const float R = parts::radius(k->index), Hk = parts::height(k->index);
+        v.push_back({ "knob " + tzParamName(k->param), juce::Rectangle<float>(c.cx - R, c.cy - R - Hk * 0.5f, 2.0f * R, 2.0f * R + Hk * 0.5f) });
     }
     const char *fn[3] = { "BYPASS", "SWELL / FREEZE", "DIVE" };
-    for (int i = 0; i < 3; i++) v.push_back({ juce::String("footswitch ") + fn[i], juce::Rectangle<float>(L::FOOT[i].x - 52.0f, L::FOOT[i].y - 52.0f, 104.0f, 104.0f) });
+    for (int i = 0; i < 3; i++) v.push_back({ juce::String("footswitch ") + fn[i], juce::Rectangle<float>(L::FOOT[i].x - 50.0f, L::FOOT[i].y - 63.0f, 100.0f, 113.0f) });
     const char *bn[3] = { "PREV", "NEXT", "SAVE" };
     for (int i = 0; i < 3; i++) { auto &b = L::BUTTON[i]; v.push_back({ juce::String("button ") + bn[i], { b.x - b.r, b.y - b.r, b.r * 2.0f, b.r * 2.0f } }); }
     v.push_back({ "button STUDIO", { L::STUDIO.x - L::STUDIO.r, L::STUDIO.y - L::STUDIO.r, L::STUDIO.r * 2.0f, L::STUDIO.r * 2.0f } });

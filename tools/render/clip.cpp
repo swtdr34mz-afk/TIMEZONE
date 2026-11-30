@@ -227,7 +227,7 @@ int main(int argc, char **argv)
     TzEditor ed(proc);
     auto &panel = ed.getPanel();
     panel.setTransform({});
-    for (int e = 0; e < 5; e++) while (!panel.art.ready(e)) juce::Thread::sleep(5);
+    for (int e = 0; e < 5; e++) while (!panel.art.ready(e) || !panel.art.partsReady(e)) juce::Thread::sleep(5);
     panel.setEraNow(ERA_KLAR);
     auto plan = shots();
 
