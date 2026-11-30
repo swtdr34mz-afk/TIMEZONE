@@ -1,5 +1,7 @@
 # Builds TIMEZONE for Windows (VST3), the Mac (VST3, AU, Standalone; Apple Silicon and Intel) and Linux (VST3, LV2,
-# Standalone) on every push, checks it with pluginval, runs the engine's tests and renders the panel.
+# Standalone), checks it with pluginval, runs the engine's tests and renders the panel.
+# The Mac is built only for a release (tag, published release, the auto release's run), by hand, and on a pull
+# request labelled 'mac' (set right before the merge) - not on every push, macOS runners are scarce.
 # The zips are under the run's "Artifacts"; a tag v* (or a release published on GitHub) also puts them in its release.
 name: build
 on:
@@ -7,6 +9,7 @@ on:
     branches: [main]
     tags: ['v*']
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
   release:
     types: [published]
@@ -68,13 +71,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-latest
-            name: Windows
-          - os: macos-15
-            name: macOS
-          - os: ubuntu-22.04
-            name: Linux
+        include: ${{ fromJSON((github.event_name == 'release' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || contains(github.event.pull_request.labels.*.name, 'mac')) && '[{"os":"windows-latest","name":"Windows"},{"os":"macos-15","name":"macOS"},{"os":"ubuntu-22.04","name":"Linux"}]' || '[{"os":"windows-latest","name":"Windows"},{"os":"ubuntu-22.04","name":"Linux"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:
