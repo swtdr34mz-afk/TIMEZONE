@@ -5,6 +5,9 @@ The newest first. To release a new version: raise the number in VERSION and put 
 release is made by itself (auto-release.yml), the downloads are built into it, and the website and the Discord post
 follow.
 
+## 0.1.1
+- The Mac download is here: built on Apple Silicon, still one universal installer for Apple Silicon and Intel Macs.
+
 ## 0.1.0
 - First version: a stereo reverb pedal in five eras - KLAR (modern), NEON (80s), KONFETTI (90s), CHROM (2000s), STERNSTAUB (ambient) - each its own sound and its own pedal, crossfading in half a second while the tail rings on.
 - Three reverbs at once, MORPH crossfading them: a plate, a hall of 16 lines with early reflections from a computed room, and a blooming cosmos of 16 longer lines.

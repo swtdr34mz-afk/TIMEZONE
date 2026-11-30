@@ -26,7 +26,7 @@ set(TZ_DEFS
     JUCE_USE_XRANDR=0 JUCE_USE_XINERAMA=0 JUCE_USE_XSHM=0 JUCE_USE_XRENDER=0 JUCE_USE_XCURSOR=0
     JUCE_MODAL_LOOPS_PERMITTED=0)
 
-foreach(tool tz_render tz_ui_test tz_teaser)
+foreach(tool tz_render tz_ui_test tz_teaser tz_clip)
     string(REPLACE "tz_" "" src ${tool})
     if(src STREQUAL "ui_test")
         set(src ui_test)
