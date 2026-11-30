@@ -1,0 +1,19 @@
+# TIMEZONE – changes
+
+The newest first. To release a new version: raise the number in VERSION and put its notes here under
+"## <version>", each point on one line (the notes go into the Discord post as they are). After the merge into main the
+release is made by itself (auto-release.yml), the downloads are built into it, and the website and the Discord post
+follow.
+
+## 0.1.0
+- First version: a stereo reverb pedal in five eras - KLAR (modern), NEON (80s), KONFETTI (90s), CHROM (2000s), STERNSTAUB (ambient) - each its own sound and its own pedal, crossfading in half a second while the tail rings on.
+- Three reverbs at once, MORPH crossfading them: a plate, a hall of 16 lines with early reflections from a computed room, and a blooming cosmos of 16 longer lines.
+- 64-bit inside, twice the sample rate below 64 kHz: the same sound at 44.1, 48, 96 or 192 kHz; each line decays in three bands, mixed by a slowly turning matrix, every line moving its own way.
+- TRAVEL: as the tail dies away the room moves on along MORPH (a plate becomes a cathedral). BREATHE: the tail ducks while you play and blooms in the pauses.
+- X changes with the era: DENSITY, GATE (the 80s gated reverb), REVERSE, GLITCH (frozen, the tail stutters and falls apart), GLITTER (shimmer up an octave, or two).
+- NEON's 12-bit converters with gain ranging at 34 kHz, KONFETTI's 90s rack at 16 bits and 32 kHz.
+- Three footswitches: BYPASS (trails), SWELL / FREEZE (tap: swell, hold: freeze), DIVE (hold: the whole tail stops like tape).
+- PRE-DELAY up to 1 s with its own feedback (ECHO), WIDTH, MOD WAVE, SWELL TIME - in the STUDIO view, every parameter on a fader.
+- 20 presets (ZEITZONE, MIAMI 1986, GATED DRUMS, RUECKWAERTS, BLUESCREEN, STERNSTAUB, UNENDLICH ...), your own saved, imported, in a folder.
+- MIDI CC 74 moves HIGH around its knob; right-click any control for the host's menu (MIDI learn, automation).
+- VST3 for Windows, VST3 / AU / Standalone for the Mac (with an installer), VST3 / LV2 / Standalone for Linux.

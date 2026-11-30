@@ -1,0 +1,162 @@
+/* SPDX-License-Identifier: MPL-2.0
+ * Copyright (C) 2026 swtdr34mz (TIMEZONE) */
+/* The window's size kept (closed and opened again, with the project, a new instance), the view (pedal or STUDIO), the
+ * state with the project, the presets (and the footswitches left alone by them), the era switched by the panel, the
+ * footswitches' ways (a tap, held), the audio through, and the panel checked: no part overlapping another.
+ *   tz_ui_test                                                                                                     */
+#include "../../src/PluginEditor.h"
+#include <cstdio>
+
+static int fails = 0;
+static void check(bool ok, const char *what) { std::printf("  [%s] %s\n", ok ? " ok " : "FAIL", what); if (!ok) fails++; }
+
+int main()
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    const int W = tz_ui::Panel::W, H = tz_ui::Panel::H;
+    juce::MemoryBlock state;
+    {
+        TzProcessor proc;
+        { TzEditor ed(proc); ed.setSize(W, H); }
+        { TzEditor ed(proc); check(ed.getWidth() == W, "opened again: the size it was left at (100 %)"); }
+        { TzEditor ed(proc); ed.setSize(W * 6 / 10, H * 6 / 10); }
+        proc.setValue(P_MORPH, 0.81f);
+        proc.setValue(P_ERA, (float)ERA_CHROM);
+        proc.setValue(P_SWELL, 1.0f);
+        proc.getStateInformation(state);
+    }
+    {
+        TzProcessor proc;
+        proc.setStateInformation(state.getData(), (int)state.getSize());
+        TzEditor ed(proc);
+        check(std::abs(ed.getWidth() - W * 6 / 10) <= 2, "a project loaded: its size (60 %)");
+        check(std::abs(proc.value(P_MORPH) - 0.81f) < 1e-3f && (int)proc.value(P_ERA) == ERA_CHROM && proc.value(P_SWELL) > 0.5f,
+              "a project loaded: its knobs, its era, SWELL");
+        ed.setSize(W * 9 / 10, H * 9 / 10);
+        ed.setStudio(true);
+    }
+    {
+        TzProcessor proc;
+        TzEditor ed(proc);
+        check(std::abs(ed.getWidth() - W * 9 / 10) <= 2, "a new instance: the size last used (90 %)");
+        check(ed.getStudio().isVisible() && !ed.getPanel().isVisible(), "  and the view last used (STUDIO)");
+        ed.setStudio(false);
+        check(!ed.getStudio().isVisible() && ed.getPanel().isVisible(), "back to the pedal");
+    }
+    {
+        TzProcessor proc;
+        proc.setValue(P_FREEZE, 1.0f);
+        proc.setValue(P_SWELL, 1.0f);
+        proc.setCurrentProgram(9);
+        check((int)proc.value(P_ERA) == ERA_STERNSTAUB && std::abs(proc.value(P_X) - 0.45f) < 1e-3f, "a preset (STERNSTAUB) brings its era and its X");
+        check(proc.value(P_FREEZE) > 0.5f && proc.value(P_SWELL) > 0.5f, "  and leaves the footswitches as they were");
+        check(proc.getProgramName(4) == "GATED DRUMS" && proc.getNumPrograms() >= TZ_NPRESETS, "the presets as the host's programs");
+    }
+    {
+        /* the footswitches: a tap on SWELL / FREEZE turns SWELL, holding it freezes; DIVE while held; BYPASS a click */
+        TzProcessor proc;
+        TzEditor ed(proc);
+        auto &panel = ed.getPanel();
+        juce::uint32 t = 1000;
+        tz_ui::Panel::clock = [&t] { return t; };
+        auto press = [&](int i, int ms) {
+            auto *f = panel.feet[(size_t)i];
+            auto c = f->getLocalBounds().getCentre().toFloat();
+            juce::MouseEvent e(juce::Desktop::getInstance().getMainMouseSource(), c, {}, 1.0f, 0, 0, 0, 0, f, f, juce::Time::getCurrentTime(), c,
+                               juce::Time::getCurrentTime(), 1, false);
+            f->mouseDown(e);
+            bool frozen = false, dived = false;
+            for (int k = 0; k < ms; k += 25) {
+                t += 25; f->poll();
+                frozen |= proc.value(P_FREEZE) > 0.5f;
+                dived |= proc.value(P_DIVE) > 0.5f;
+            }
+            f->mouseUp(e);
+            return std::make_pair(frozen, dived);
+        };
+        auto r = press(1, 100);
+        check(!r.first && proc.value(P_SWELL) > 0.5f, "SWELL / FREEZE tapped: SWELL on, no freeze");
+        r = press(1, 900);
+        check(r.first && proc.value(P_FREEZE) < 0.5f && proc.value(P_SWELL) > 0.5f, "  held: frozen while held, let go: not; SWELL as it was");
+        r = press(1, 100);
+        check(proc.value(P_SWELL) < 0.5f, "  tapped again: SWELL off");
+        r = press(2, 600);
+        check(r.second && proc.value(P_DIVE) < 0.5f, "DIVE: on while held, off when let go");
+        press(0, 50);
+        check(proc.value(P_BYPASS) > 0.5f, "BYPASS: a click, bypassed");
+        press(0, 50);
+        check(proc.value(P_BYPASS) < 0.5f, "  another, on again");
+        tz_ui::Panel::clock = nullptr;
+    }
+    {
+        /* the audio: an impulse in, the reverb out, on both sides; CC 74 taken */
+        TzProcessor proc;
+        proc.setValue(P_MIX, 1.0f);
+        proc.prepareToPlay(48000.0, 512);
+        juce::AudioBuffer<float> buf(2, 512);
+        juce::MidiBuffer midi;
+        float pl = 0, pr = 0;
+        for (int b = 0; b < 60; b++) {
+            buf.clear();
+            if (b == 0) { buf.setSample(0, 0, 1.0f); buf.setSample(1, 0, 1.0f); midi.addEvent(juce::MidiMessage::controllerEvent(1, 74, 30), 10); }
+            proc.processBlock(buf, midi);
+            if (b > 4) { pl = std::max(pl, buf.getMagnitude(0, 0, 512)); pr = std::max(pr, buf.getMagnitude(1, 0, 512)); }
+        }
+        check(pl > 0.001f && pr > 0.001f, "an impulse: the tail on both sides");
+        auto layout = proc.getBusesLayout();
+        layout.inputBuses.getReference(0) = juce::AudioChannelSet::mono();
+        check(proc.setBusesLayout(layout), "mono in, stereo out");
+    }
+    {
+        /* the panel: nothing overlaps; the studio view: nothing overlaps */
+        TzProcessor proc;
+        TzEditor ed(proc);
+        int bad = 0;
+        auto test = [&bad](const std::vector<std::pair<juce::String, juce::Rectangle<float>>> &parts, juce::Rectangle<float> area) {
+            for (size_t i = 0; i < parts.size(); i++) {
+                auto &a = parts[i];
+                if (!area.contains(a.second)) { std::printf("    off the panel: %s\n", a.first.toRawUTF8()); bad++; }
+                for (size_t j = i + 1; j < parts.size(); j++) {
+                    auto &b = parts[j];
+                    auto is = a.second.getIntersection(b.second);
+                    if (is.getWidth() > 0.5f && is.getHeight() > 0.5f) { std::printf("    overlap: %s / %s\n", a.first.toRawUTF8(), b.first.toRawUTF8()); bad++; }
+                }
+            }
+        };
+        auto parts = ed.getPanel().parts();
+        test(parts, { 56.0f, 50.0f, (float)W - 112.0f, (float)H - 100.0f });
+        auto sp = ed.getStudio().parts();
+        test(sp, { 24.0f, 24.0f, (float)W - 48.0f, (float)H - 48.0f });
+        auto sections = ed.getPanel().zoomSections();
+        for (auto &a : parts) {
+            if (!a.first.startsWith("knob")) continue;
+            bool in = false;
+            for (auto &s : sections) if (s.area.contains(a.second)) in = true;
+            if (!in) { std::printf("    outside its section: %s\n", a.first.toRawUTF8()); bad++; }
+        }
+        char t[160]; std::snprintf(t, sizeof t, "the panel: %d parts, the studio view: %d, none overlapping, all in place", (int)parts.size(), (int)sp.size());
+        check(bad == 0, t);
+        check(sections.size() == 3, "three sections to zoom into");
+    }
+    {
+        /* the era: turned by the parameter, the panel fades over (half a second) */
+        TzProcessor proc;
+        TzEditor ed(proc);
+        auto &panel = ed.getPanel();
+        juce::uint32 t = 5000;
+        tz_ui::Panel::clock = [&t] { return t; };
+        panel.setEraNow(ERA_KLAR);
+        proc.setValue(P_ERA, (float)ERA_NEON);
+        panel.refresh();
+        while (!ed.getPanel().art.ready(ERA_NEON)) juce::Thread::sleep(5);
+        panel.refresh();
+        t += 250; panel.refresh();
+        float mid = panel.fade;
+        t += 400; panel.refresh();
+        char m[120]; std::snprintf(m, sizeof m, "the era turned: halfway after 0.25 s (%.2f), done after 0.65 s (%.2f)", mid, panel.fade);
+        check(panel.era == ERA_NEON && mid > 0.2f && mid < 0.8f && panel.fade >= 1.0f, m);
+        tz_ui::Panel::clock = nullptr;
+    }
+    std::printf(fails ? "%d FAILED\n" : "all ok\n", fails);
+    return fails ? 1 : 0;
+}
