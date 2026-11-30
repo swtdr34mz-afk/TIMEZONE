@@ -171,9 +171,14 @@ inline float wear(int e, int i)
     static const float W[5] = { 0.45f, 0.25f, 0.3f, 0.15f, 0.2f };
     return juce::jlimit(0.0f, 1.0f, W[e] + 0.25f * (float)((i * 37 + e * 11) % 7) / 6.0f - 0.1f);
 }
-inline juce::Image knob(int e, int i, bool onlyIfReady)
+/* the knob turned to its value (the traced shape lit again at that angle: knurl, scratches, pattern all turn) */
+inline juce::Image knob(int e, int i, float deg, bool onlyIfReady)
 {
-    return tz_metal::knob(radius(i), e * 16 + i, wear(e, i), tz_layout::KNOB[e][i].style, tint(e, i), under(e), SC, onlyIfReady);
+    return tz_metal::knob(radius(i), e * 16 + i, wear(e, i), tz_layout::KNOB[e][i].style, tint(e, i), under(e), SC, deg, onlyIfReady);
+}
+inline void prepareKnob(int e, int i)
+{
+    tz_metal::prepareKnob(radius(i), e * 16 + i, wear(e, i), tz_layout::KNOB[e][i].style, tint(e, i), under(e), SC);
 }
 inline juce::Image foot(int e, int i, bool down, bool onlyIfReady)
 {
@@ -182,7 +187,7 @@ inline juce::Image foot(int e, int i, bool down, bool onlyIfReady)
 /* all of one era's (on the art's thread); false: stopped */
 inline bool traceAll(int e, const std::atomic<bool> &quit)
 {
-    for (int i = 0; i < tz_layout::KNOBS; i++) { if (quit) return false; knob(e, i, false); }
+    for (int i = 0; i < tz_layout::KNOBS; i++) { if (quit) return false; prepareKnob(e, i); }
     for (int i = 0; i < 3; i++)
         for (int d = 0; d < 2; d++) { if (quit) return false; foot(e, i, d == 1, false); }
     return true;
@@ -338,7 +343,8 @@ void Knob::paint(juce::Graphics &g)
 void Knob::paintEra(juce::Graphics &g, int e, float alpha, float norm)
 {
     if (alpha < 0.01f) return;
-    auto img = parts::knob(e, index, true);
+    const float deg = -135.0f + 270.0f * norm;
+    auto img = parts::knob(e, index, deg, !panel.art.partsReady(e));
     if (!img.isValid()) return;                      /* (still being traced: a moment after the window opens) */
     g.setOpacity(alpha);
     g.drawImage(img, getLocalBounds().toFloat(), juce::RectanglePlacement::stretchToFit);
@@ -1057,6 +1063,7 @@ std::vector<std::pair<juce::String, juce::Rectangle<float>>> StudioView::parts()
 TzEditor::TzEditor(TzProcessor &p) : AudioProcessorEditor(&p), proc(p), panel(p, resources->art), studio(p)
 {
     float s = proc.uiScale.load();
+    firstOpen = s <= 0.0f;
     if (s <= 0.0f) {
         /* the first time: as large as the screen allows (90 % of its width, 85 % of its height) */
         auto area = juce::Rectangle<int>(0, 0, 1920, 1080);
@@ -1076,9 +1083,32 @@ TzEditor::TzEditor(TzProcessor &p) : AudioProcessorEditor(&p), proc(p), panel(p,
     ready = true;
     setSize((int)std::lround(tz_ui::Panel::W * s), (int)std::lround(tz_ui::Panel::H * s));
     setStudio(proc.studio.load());
+    startTimer(120);
 }
 
-TzEditor::~TzEditor() { TzProcessor::rememberScale(proc.uiScale.load()); }
+/* the window as the screen sees it (with whatever scale the host lays on top): too big for the display it is on -
+   smaller, to 90 % x 85 % of it the first time, never past 96 % x 94 % */
+void TzEditor::timerCallback()
+{
+    if (++fitChecks > 50) { stopTimer(); return; }
+    if (!isShowing()) return;
+    const auto sb = getScreenBounds().toFloat();
+    const auto *d = juce::Desktop::getInstance().getDisplays().getDisplayForRect(sb.toNearestInt());
+    if (d == nullptr || sb.isEmpty()) return;
+    const auto area = d->userArea.toFloat();
+    const float fw = firstOpen ? 0.9f : 0.96f, fh = firstOpen ? 0.85f : 0.94f;
+    const float k = juce::jmin(1.0f, area.getWidth() * fw / sb.getWidth(), area.getHeight() * fh / sb.getHeight());
+    if (k < 0.98f)
+        setSize(juce::jmax(tz_ui::Panel::W * 3 / 10, (int)std::lround((float)getWidth() * k)),
+                juce::jmax(tz_ui::Panel::H * 3 / 10, (int)std::lround((float)getHeight() * k)));
+    if (++shownChecks >= 3) stopTimer();       /* (a few looks: some hosts set their scale a moment after opening) */
+}
+
+TzEditor::~TzEditor()
+{
+    stopTimer();
+    TzProcessor::rememberScale(proc.uiScale.load());
+}
 
 void TzEditor::setStudio(bool on)
 {

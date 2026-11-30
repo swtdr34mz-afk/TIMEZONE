@@ -7,6 +7,8 @@ follow.
 
 ## 0.1.1
 - New footswitches: real nickel 3PDT switches, traced in 3D - washer, hex nut, threaded bushing, a cap scratched by shoes.
+- The knobs turn for real: knurl, scratches and the pattern on the caps turn with them, the light stays where it is.
+- The window fits the screen when it first opens, also in FL Studio on a scaled Windows display (it opened far too big).
 - New knobs, traced in 3D in every era: black anodized with a diamond-cut edge (KLAR), polished spun aluminium (NEON), coloured plastic (KONFETTI), frosted ice (CHROM), chrome with a mother-of-pearl top (STERNSTAUB).
 - The Mac download is here: built on Apple Silicon, still one universal installer for Apple Silicon and Intel Macs.
 

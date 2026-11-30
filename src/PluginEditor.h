@@ -253,7 +253,7 @@ private:
 
 } // namespace tz_ui
 
-class TzEditor : public juce::AudioProcessorEditor
+class TzEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
     explicit TzEditor(TzProcessor &);
@@ -270,5 +270,10 @@ private:
     tz_ui::StudioView studio;
     szoom::Driver zoom{ *this, panel, (float)tz_ui::Panel::W, (float)tz_ui::Panel::H, juce::Colour(0xff00f6ff), juce::Colour(0xffd9fbfc), &panel.sharp };
     bool ready = false;
+    /* once it is on the screen: does it fit? (some hosts, FL Studio on a scaled Windows display, blow the window up
+       by the display's scale on top of ours) */
+    void timerCallback() override;
+    bool firstOpen = false;
+    int fitChecks = 0, shownChecks = 0;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(TzEditor)
 };

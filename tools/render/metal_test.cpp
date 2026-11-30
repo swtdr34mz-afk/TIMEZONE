@@ -17,7 +17,7 @@ int main(int argc, char **argv)
         g.setColour(under[e]);
         g.fillRect((float)e * 200 * sc, 0.0f, 200 * sc, 380 * sc);
         auto t0 = juce::Time::getMillisecondCounterHiRes();
-        auto k = tz_metal::knob(50, e * 3 + 1, 0.4f, e, tint[e], under[e], sc);
+        auto k = tz_metal::knob(50, e * 3 + 1, 0.4f, e, tint[e], under[e], sc, 0.0f);
         auto t1 = juce::Time::getMillisecondCounterHiRes();
         auto f = tz_metal::footswitch(e == 4, 1, under[e], sc * 2.0f);
         auto t2 = juce::Time::getMillisecondCounterHiRes();
@@ -27,7 +27,7 @@ int main(int argc, char **argv)
     }
     if (argc > 3) {
         for (float R : { 50.0f, 80.0f, 114.0f }) {
-            auto k = tz_metal::knob(R, 3, 0.3f, 4, juce::Colours::white, under[4], 2.0f);
+            auto k = tz_metal::knob(R, 3, 0.3f, 4, juce::Colours::white, under[4], 2.0f, 0.0f);
             float cx = (R + 14.0f) * 2.0f, cy = (R + 0.31f * R + 6.0f - 0.31f * R) * 2.0f;
             for (float f : { -0.4f, -0.35f, -0.3f, -0.25f, -0.2f, -0.15f, -0.1f, -0.05f, 0.0f }) {
                 auto c = k.getPixelAt((int)(cx + f * R * 2.0f), (int)cy);
@@ -36,6 +36,28 @@ int main(int argc, char **argv)
             std::fprintf(stderr, "\n");
         }
         return 0;
+    }
+    {
+        /* each era's knob turned: -135, -45, 45, 135 degrees (the knurl, scratches and pattern must turn, the light not) */
+        juce::Image turns(juce::Image::ARGB, (int)(4 * 140 * sc), (int)(5 * 140 * sc), true);
+        juce::Graphics tg(turns);
+        for (int e = 0; e < 5; e++) {
+            tg.setColour(under[e]); tg.fillRect(0.0f, (float)e * 140 * sc, 560 * sc, 140 * sc);
+            for (int a = 0; a < 4; a++) {
+                auto t0 = juce::Time::getMillisecondCounterHiRes();
+                auto k = tz_metal::knob(50, e * 3 + 1, 0.6f, e, tint[e], under[e], sc, -135.0f + 90.0f * (float)a);
+                if (a == 1) std::fprintf(stderr, "era %d: one angle %.0f ms\n", e, juce::Time::getMillisecondCounterHiRes() - t0);
+                tg.drawImageAt(k, (int)((a * 140 + 3) * sc), (int)((e * 140 + 3) * sc));
+                /* the pointer, as the editor draws it */
+                float ang = (-135.0f + 90.0f * (float)a) * 0.0174533f, cx = (a * 140 + 3 + 64) * sc, cy = (e * 140 + 3 + 50 + 15.5f + 6 - 15.5f) * sc;
+                tg.setColour(juce::Colours::white);
+                tg.drawLine(cx + std::sin(ang) * 10 * sc, cy - std::cos(ang) * 10 * sc, cx + std::sin(ang) * 40 * sc, cy - std::cos(ang) * 40 * sc, 3.0f * sc);
+            }
+        }
+        juce::File tf = juce::File::getCurrentWorkingDirectory().getChildFile("turns.png");
+        tf.deleteFile();
+        juce::FileOutputStream tos(tf);
+        juce::PNGImageFormat().writeImageToStream(turns, tos);
     }
     juce::File out = juce::File::getCurrentWorkingDirectory().getChildFile(argc > 1 ? argv[1] : "metal.png");
     out.deleteFile();
