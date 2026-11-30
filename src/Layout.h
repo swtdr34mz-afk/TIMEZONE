@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 swtdr34mz (TIMEZONE) */
-/* Made by tools/art/make_layout.py from the art's own record (art/*.json): do not edit by hand. Panel units (1800 x 1120). */
+/* Made by tools/art/make_layout.py from the art's own record (the JSON beside each picture in art/): do not edit by hand. Panel units (1800 x 1120). */
 #pragma once
 
 namespace tz_layout {

@@ -161,7 +161,7 @@ static void halfband(double *h)
     const double beta = 8.0;
     for (int n = 0; n < HB_TAPS; n++) {
         double m = n - M / 2.0;
-        double sinc = m == 0.0 ? 0.5 : sin(PI * m * 0.5) / (PI * m);
+        double sinc = fabs(m) < 1e-9 ? 0.5 : sin(PI * m * 0.5) / (PI * m);
         double r = 2.0 * n / M - 1.0;
         h[n] = sinc * bessel_i0(beta * sqrt(fmax(0.0, 1.0 - r * r))) / bessel_i0(beta);
     }
@@ -626,7 +626,7 @@ void tz_free(tz_t *e)
 
 void tz_param(tz_t *e, int p, float v)
 {
-    if (p < 0 || p >= TZ_NPARAM || v != v) return;
+    if (p < 0 || p >= TZ_NPARAM || isnan(v)) return;
     e->target[p] = v < 0.0f ? 0.0f : v > tz_param_max(p) ? tz_param_max(p) : v;
 }
 
@@ -992,7 +992,7 @@ void tz_process(tz_t *e, const float *inL, const float *inR, float *outL, float 
         for (int k = 0; k < ERA_COUNT; k++) e->era_w[k] = lp1(e->a_era, e->era_w[k], k == era ? 1.0 : 0.0);
 
         double dry[2] = { inL[s], inR ? inR[s] : inL[s] };
-        if (dry[0] != dry[0] || dry[1] != dry[1] || fabs(dry[0]) > 1e6 || fabs(dry[1]) > 1e6) dry[0] = dry[1] = 0.0;
+        if (isnan(dry[0]) || isnan(dry[1]) || fabs(dry[0]) > 1e6 || fabs(dry[1]) > 1e6) dry[0] = dry[1] = 0.0;
         /* the detectors: level (fast, slow, RMS), the time since you last played */
         double a = fmax(fabs(dry[0]), fabs(dry[1]));
         e->env_fast = a > e->env_fast ? lp1(fa_env, e->env_fast, a) : lp1(e->k_f30, e->env_fast, a);
@@ -1089,7 +1089,7 @@ void tz_process(tz_t *e, const float *inL, const float *inR, float *outL, float 
         double gd = m < 0.5 ? 1.0 : 2.0 * (1.0 - m), gw = m > 0.5 ? 1.0 : 2.0 * m;
         gd = gd + (1.0 - gd) * e->s_byp;
         double o0 = dry[0] * gd + wet[0] * gw, o1 = dry[1] * gd + wet[1] * gw;
-        if (o0 != o0 || o1 != o1) { o0 = o1 = 0.0; tz_reset(e); }
+        if (isnan(o0) || isnan(o1)) { o0 = o1 = 0.0; tz_reset(e); }
         outL[s] = (float)o0;
         if (outR) outR[s] = (float)o1;
         e->m_in = a > e->m_in ? a : e->m_in * (1.0 - e->m_a);

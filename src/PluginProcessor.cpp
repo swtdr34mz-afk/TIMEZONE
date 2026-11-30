@@ -112,7 +112,7 @@ void TzProcessor::sendParams(bool all)
 {
     for (int i = 0; i < TZ_NPARAM; i++) {
         float v = raw[(size_t)i]->load();
-        if (all || v != sent[(size_t)i]) { tz_param(engine, i, v); sent[(size_t)i] = v; }
+        if (all || std::abs(v - sent[(size_t)i]) > 0.0f) { tz_param(engine, i, v); sent[(size_t)i] = v; }
     }
 }
 

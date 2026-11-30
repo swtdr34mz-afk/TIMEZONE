@@ -12,7 +12,7 @@ data = [json.load(open(os.path.join(root, "art", e + ".json"))) for e in ERAS]
 o = []
 w = o.append
 w("/* SPDX-License-Identifier: MPL-2.0\n * Copyright (C) 2026 swtdr34mz (TIMEZONE) */")
-w("/* Made by tools/art/make_layout.py from the art's own record (art/*.json): do not edit by hand. Panel units (1800 x 1120). */")
+w("/* Made by tools/art/make_layout.py from the art's own record (the JSON beside each picture in art/): do not edit by hand. Panel units (1800 x 1120). */")
 w("#pragma once\n\nnamespace tz_layout {\n")
 w("constexpr int ERAS = 5, KNOBS = 10;")
 w("enum { ST_BLACK, ST_CHROME, ST_PLASTIC, ST_FROST, ST_PEARL };")

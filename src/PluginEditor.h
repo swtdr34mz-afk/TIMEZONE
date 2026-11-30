@@ -183,7 +183,7 @@ public:
     int era = 0, fromEra = 0;
     float fade = 1.0f;
     void setEraNow(int e);                          /* (no crossfade: for the pictures of the panel) */
-    const tz_layout::KnobCap &cap(int era, int knob) const { return tz_layout::KNOB[era][knob]; }
+    const tz_layout::KnobCap &cap(int e, int knob) const { return tz_layout::KNOB[e][knob]; }
     std::vector<Knob *> knobs;
     std::vector<FootSwitch *> feet;
     Display display;
@@ -214,7 +214,7 @@ private:
 class Fader : public Control
 {
 public:
-    Fader(TzProcessor &p, int param, std::function<void(int)> t) : Control(p, param, std::move(t)) {}
+    Fader(TzProcessor &p, int pr, std::function<void(int)> t) : Control(p, pr, std::move(t)) {}
     void paint(juce::Graphics &) override;
     void mouseDown(const juce::MouseEvent &) override;
     void mouseDrag(const juce::MouseEvent &) override;
@@ -225,7 +225,7 @@ public:
 class Choice : public Control
 {
 public:
-    Choice(TzProcessor &p, int param, std::function<void(int)> t) : Control(p, param, std::move(t)) {}
+    Choice(TzProcessor &p, int pr, std::function<void(int)> t) : Control(p, pr, std::move(t)) {}
     void paint(juce::Graphics &) override;
     void mouseDown(const juce::MouseEvent &) override;
 };

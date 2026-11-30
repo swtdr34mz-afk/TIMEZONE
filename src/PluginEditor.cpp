@@ -671,7 +671,7 @@ void Panel::timerCallback()
                      proc.value(P_DIVE) > 0.5f || proc.diveSpeed.load() < 0.999f ? 1.0f : 0.0f };
     for (int i = 0; i < 5; i++) {
         float nv = ledLevel[i] + (tgt[i] - ledLevel[i]) * (tgt[i] > ledLevel[i] ? 0.6f : 0.25f);
-        if (std::abs(nv - ledLevel[i]) > 0.004f || (tgt[i] == 0.0f && ledLevel[i] > 0.0f)) {
+        if (std::abs(nv - ledLevel[i]) > 0.004f || (tgt[i] <= 0.0f && ledLevel[i] > 0.0f)) {
             ledLevel[i] = std::abs(nv - tgt[i]) < 0.004f ? tgt[i] : nv;
             const auto &s = L::LED[i];
             repaint(juce::Rectangle<float>(s.x - 28.0f, s.y - 28.0f, 56.0f, 56.0f).getSmallestIntegerContainer());
@@ -680,7 +680,7 @@ void Panel::timerCallback()
     /* the display: CHROM's glitching rows */
     auto oldSeed = display.glitchSeed;
     if (era == ERA_CHROM && proc.value(P_X) > 0.02f && juce::Random::getSystemRandom().nextFloat() < 0.06f + 0.2f * proc.value(P_X))
-        display.glitchSeed = juce::Random::getSystemRandom().nextInt(1 << 30) | 1;
+        display.glitchSeed = (juce::uint32)juce::Random::getSystemRandom().nextInt(1 << 30) | 1u;
     else if (display.glitchSeed != 0 && juce::Random::getSystemRandom().nextFloat() < 0.5f)
         display.glitchSeed = 0;
     if (oldSeed != display.glitchSeed) display.repaint();
@@ -758,7 +758,7 @@ void Panel::updateDisplay()
     if (msg.isNotEmpty() && t - messageAt < 1800) l2 = msg.substring(0, COLS);
     else if (lastTouched >= 0 && t - touchedAt < 2200) {
         juce::String n = tzParamName(lastTouched);
-        if (lastTouched == P_X) { char x[24]; tz_x_name(era, x, (int)sizeof x); n = x; }
+        if (lastTouched == P_X) { char x[24]; tz_x_name(era, x, (int)sizeof x); n = juce::String(x); }
         l2 = pair(n, tzValueText(lastTouched, proc.value(lastTouched)));
     } else if (proc.value(P_BYPASS) > 0.5f) l2 = "BYPASSED - TRAILS";
     else if (proc.freeze.load() > 0.5f) l2 = "FROZEN";
@@ -929,7 +929,7 @@ void StudioView::paint(juce::Graphics &g)
     g.setFont(f.heavy(22.0f));
     for (auto &c : controls) {
         juce::String n = tzParamName(c->param);
-        if (c->param == P_X) { char x[24]; tz_x_name(era, x, (int)sizeof x); n = juce::String("X  -  ") + x + "  (" + tz_param_info(P_ERA)->choice[era] + ")"; }
+        if (c->param == P_X) { char x[24]; tz_x_name(era, x, (int)sizeof x); n = juce::String("X  -  ") + juce::String(x) + "  (" + juce::String(tz_param_info(P_ERA)->choice[era]) + ")"; }
         if (c->param == P_MORPH) n = "MORPH  -  " + tzValueText(P_MORPH, c->value());
         g.setColour(TEXT);
         g.drawText(n, c->getX(), c->getY() - 34, c->getWidth(), 30, juce::Justification::centredLeft);
