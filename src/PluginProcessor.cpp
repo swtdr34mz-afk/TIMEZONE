@@ -81,11 +81,11 @@ static void writeSetting(const char *name, double v)
 float TzProcessor::lastScale()
 {
     if (auto xml = settings())
-        if (xml->hasAttribute("uiScale"))
-            return (float)juce::jlimit(0.3, 1.5, xml->getDoubleAttribute("uiScale"));
+        if (xml->hasAttribute("window"))   /* ("uiScale" of 0.1.0, often far too large on 4K, is no longer read) */
+            return (float)juce::jlimit(0.3, 1.5, xml->getDoubleAttribute("window"));
     return -1.0f;
 }
-void TzProcessor::rememberScale(float s) { if (s > 0.0f) writeSetting("uiScale", (double)juce::jlimit(0.3f, 1.5f, s)); }
+void TzProcessor::rememberScale(float s) { if (s > 0.0f) writeSetting("window", (double)juce::jlimit(0.3f, 1.5f, s)); }
 bool TzProcessor::lastStudio() { if (auto xml = settings()) return xml->getBoolAttribute("studio", false); return false; }
 void TzProcessor::rememberStudio(bool s) { writeSetting("studio", s ? 1.0 : 0.0); }
 
@@ -258,7 +258,7 @@ void TzProcessor::getStateInformation(juce::MemoryBlock &dest)
     auto state = apvts.copyState();
     std::unique_ptr<juce::XmlElement> xml(state.createXml());
     xml->setAttribute("program", program);
-    xml->setAttribute("uiScale", (double)uiScale.load());
+    xml->setAttribute("uiScale2", (double)uiScale.load());
     xml->setAttribute("studio", studio.load());
     copyXmlToBinary(*xml, dest);
 }
@@ -268,7 +268,10 @@ void TzProcessor::setStateInformation(const void *data, int size)
     std::unique_ptr<juce::XmlElement> xml(getXmlFromBinary(data, size));
     if (!xml || !xml->hasTagName(apvts.state.getType())) return;
     program = juce::jlimit(0, getNumPrograms() - 1, xml->getIntAttribute("program", 0));
-    double v = xml->getDoubleAttribute("uiScale", (double)lastScale());
+    /* (0.1.0 saved "uiScale" and opened far too large on 4K screens: such a size above 100 % is dropped once) */
+    double v = xml->hasAttribute("uiScale2") ? xml->getDoubleAttribute("uiScale2")
+             : (xml->hasAttribute("uiScale") && xml->getDoubleAttribute("uiScale") <= 1.0) ? xml->getDoubleAttribute("uiScale")
+                                                                                                : (double)lastScale();
     uiScale.store(v > 0.0 ? (float)juce::jlimit(0.3, 1.5, v) : -1.0f);
     studio.store(xml->getBoolAttribute("studio", lastStudio()));
     apvts.replaceState(juce::ValueTree::fromXml(*xml));
