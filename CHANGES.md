@@ -5,6 +5,9 @@ The newest first. To release a new version: raise the number in VERSION and put 
 release is made by itself (auto-release.yml), the downloads are built into it, and the website and the Discord post
 follow.
 
+## 0.1.3
+- The Mac download is back (0.1.2 came out for Windows and Linux only)
+
 ## 0.1.2
 - Larger small print on the panel in all five eras (knob scales, footswitch notes, era names, preset buttons), easier to read on 1080p screens
 - KONFETTI: the confetti keeps clear of the labels
