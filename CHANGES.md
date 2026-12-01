@@ -5,6 +5,10 @@ The newest first. To release a new version: raise the number in VERSION and put 
 release is made by itself (auto-release.yml), the downloads are built into it, and the website and the Discord post
 follow.
 
+## 0.1.2
+- Larger small print on the panel in all five eras (knob scales, footswitch notes, era names, preset buttons), easier to read on 1080p screens
+- KONFETTI: the confetti keeps clear of the labels
+
 ## 0.1.1
 - New footswitches: real nickel 3PDT switches, traced in 3D - washer, hex nut, threaded bushing, a cap scratched by shoes.
 - The knobs turn for real: knurl, scratches and the pattern on the caps turn with them, the light stays where it is.
