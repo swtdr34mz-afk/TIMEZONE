@@ -221,7 +221,7 @@ else:
 lab = new_ink(); head = new_ink(); tick = new_ink(); acc = new_ink()
 fL = font(F_BOLD, 21)
 fS = font(F_MED, 14)
-fM = font(F_MONO, 13)
+fM = font(F_MONO, 16)
 fH = font(F_BOLD, 18)
 
 
@@ -302,7 +302,7 @@ for name, cx, cy in FOOT:
     draw_text(tick, (cx, cy - 125), sub[name], fM, spacing=1)
 
 # the header
-draw_text(tick, (110, 214), "STEREO REVERB  //  FIVE ERAS  //  V0.1.0", fM, anchor="lm", spacing=1.5)
+draw_text(tick, (110, 214), "STEREO REVERB  //  FIVE ERAS", fM, anchor="lm", spacing=1.5)
 draw_text(tick, (DISP[2], DISP[3] + 18), "PRESET - CLICK FOR THE LIST", fM, anchor="rm", spacing=1)
 for i, t in enumerate(("PREV", "NEXT", "SAVE")):
     draw_text(tick, (1300 + i * 80, 262), t, fM)
@@ -345,7 +345,15 @@ if MODE == "KONFETTI":
             continue
         if DISP[0] - 20 < px_ < DISP[2] + 20 and DISP[1] - 20 < py_ < DISP[3] + 20:
             continue
-        if px_ < 820 and py_ < 230:
+        if px_ < 820 and py_ < 255:
+            continue
+        if 760 < px_ < 1040 and 255 < py_ < 335:           # MORPH's name
+            continue
+        if 285 < py_ < 340 and (100 < px_ < 560 or 1240 < px_ < 1700):   # the section heads
+            continue
+        if 1250 < px_ < 1720 and 180 < py_ < 290:          # the preset buttons and their legends
+            continue
+        if any(abs(px_ - cx) < 190 and cy - 180 < py_ < cy - 95 for _, cx, cy in FOOT):   # the footswitch legends
             continue
         ci = mr_.integers(0, len(pal))
         d = ImageDraw.Draw(inks[ci])
