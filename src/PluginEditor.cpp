@@ -741,6 +741,7 @@ void Panel::paintLeds(juce::Graphics &g)
 
 void Panel::timerCallback()
 {
+    if (int p = watch.poll(proc); p >= 0 && p < TZ_NPARAM) touched(p);
     /* the era: when the switch turns, the old pedal fades into the new one (when the new one's picture is there) */
     int target = juce::jlimit(0, L::ERAS - 1, (int)std::lround(proc.value(P_ERA)));
     if (target != era) {
