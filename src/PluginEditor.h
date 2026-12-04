@@ -12,6 +12,7 @@
  * Drawn at 1800 x 1120 and scaled to the window. */
 #pragma once
 #include "PluginProcessor.h"
+#include "SwtdHelp.h"
 #include "SectionZoom.h"
 #include "Layout.h"
 #include <mutex>
@@ -170,6 +171,7 @@ public:
     ~Panel() override;
     void paint(juce::Graphics &) override;
     void touched(int index);
+    swtd::ParamWatch watch;  /* (controller and automation moves show in the display too) */
     void message(const juce::String &m);
     void refresh() { timerCallback(); }
     void moved();                                   /* (the window being resized: the pictures only stretched) */
