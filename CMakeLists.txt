@@ -61,7 +61,10 @@ juce_add_plugin(Timezone
     AU_MAIN_TYPE kAudioUnitType_MusicEffect
     LV2URI "https://github.com/swtdr34mz-afk/TIMEZONE"
     MICROPHONE_PERMISSION_ENABLED TRUE
-    MICROPHONE_PERMISSION_TEXT "TIMEZONE puts your audio input into its reverb.")
+    MICROPHONE_PERMISSION_TEXT "TIMEZONE puts your audio input into its reverb."
+    # the standalone's Audio/MIDI settings have a "Bluetooth MIDI" button; without this text macOS kills the app
+    BLUETOOTH_PERMISSION_ENABLED TRUE
+    BLUETOOTH_PERMISSION_TEXT "TIMEZONE uses Bluetooth to connect Bluetooth MIDI keyboards and controllers.")
 
 # the panel's five looks (made by tools/art/tz_art.py), the fonts
 juce_add_binary_data(TZData SOURCES
