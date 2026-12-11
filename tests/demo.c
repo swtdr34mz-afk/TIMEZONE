@@ -484,6 +484,25 @@ int main(void)
         if (worst >= 25.0f) { printf("FAIL: a click: %s, %.1f x the sound's usual hiss\n", worstWhat, worst); fails++; }
         if (nanAt >= 0) { printf("FAIL: click test: NaN (parameter %d)\n", nanAt); fails++; }
     }
+    /* idle: once the tail has died away, silence costs (almost) nothing - and a new sound comes back at once */
+    {
+        tz_t *z = tz_new(48000);
+        static float il[256], ir[256], ol[256], orr[256];
+        for (int i = 0; i < 64; i++) { il[i] = ir[i] = 0.5f * sinf((float)i * 0.3f); }
+        tz_process(z, il, ir, ol, orr, 256);
+        for (int i = 0; i < 256; i++) il[i] = ir[i] = 0.0f;
+        for (int i = 0; i < 48000 * 60; i += 256) tz_process(z, il, ir, ol, orr, 256);   /* (the tail dies away) */
+        clock_t c0 = clock();
+        for (int i = 0; i < 48000 * 10; i += 256) tz_process(z, il, ir, ol, orr, 256);
+        double idle = (double)(clock() - c0) / CLOCKS_PER_SEC / 10.0 * 100.0;
+        for (int i = 0; i < 256; i++) il[i] = ir[i] = 0.5f * sinf((float)i * 0.3f);
+        float pk = 0.0f;
+        for (int b = 0; b < 8; b++) { tz_process(z, il, ir, ol, orr, 256); for (int i = 0; i < 256; i++) pk = fmaxf(pk, fabsf(ol[i])); }
+        printf("  idle: %.2f %% of one core; after the silence the sound is back: peak %.3f\n", idle, pk);
+        if (idle > 1.0) { printf("FAIL: idle costs %.2f %% of a core\n", idle); fails++; }
+        if (!(pk > 0.01f)) { printf("FAIL: no sound after a long silence\n"); fails++; }
+        tz_free(z);
+    }
     printf(fails ? "%d FAILED\n" : "all ok\n", fails);
     return fails ? 1 : 0;
 }

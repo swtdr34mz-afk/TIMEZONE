@@ -443,6 +443,7 @@ struct tz_s {
     svfc_t c_lo_hp, c_lo_sh, c_hi_lp, c_hi_sh;
     /* detectors */
     double env_fast, env_slow, env_rms, env_db;
+    long quiet_n;                         /* samples in a row: nothing in, the output under -120 dB */
     double age, travel_ph;
     double duck, duck_t;
     double swell_g;
@@ -533,7 +534,7 @@ void tz_reset(tz_t *e)
         e->g_hold[c] = 0;
     }
     fdn_clear(&e->hall); fdn_clear(&e->cosmic); plate_clear(&e->plate);
-    e->env_fast = e->env_slow = e->env_rms = 0; e->env_db = -120; e->age = 10; e->travel_ph = 0;
+    e->env_fast = e->env_slow = e->env_rms = 0; e->env_db = -120; e->quiet_n = 0; e->age = 10; e->travel_ph = 0;
     e->duck = 0; e->swell_g = 1; e->gate_open = 0; e->gate_g = 1; e->rev_ph = 0;
     e->g_state = 0; e->g_left = 0; e->g_amp = 0; e->g_decay = 0;
     e->t_speed = 1; e->t_lag = 0; e->t_xf = 0; e->t_mode = 0;
@@ -972,6 +973,17 @@ void tz_process(tz_t *e, const float *inL, const float *inR, float *outL, float 
     const int era = (int)lroundf(t[P_ERA]);
     const double fa_env = e->k_fa, fs_env = e->k_fs;
     const double rt_t = tz_decay_s(t[P_DECAY]), pre_t = tz_predelay_ms(t[P_PREDELAY]), sw_t = tz_swell_s(t[P_SWELL_TIME]);
+    /* silence: nothing coming in, the tail long gone (and not frozen) - nothing to compute, the output is silent */
+    int in_silent = 1;
+    for (int s = 0; s < n && in_silent; s++)
+        if (fabsf(inL[s]) > 1e-9f || (inR && fabsf(inR[s]) > 1e-9f)) in_silent = 0;
+    if (in_silent && e->quiet_n >= (long)(0.5 * r) && t[P_FREEZE] <= 0.5f) {
+        for (int s = 0; s < n; s++) { outL[s] = 0.0f; if (outR) outR[s] = 0.0f; }
+        e->age += (double)n / r;
+        e->m_in = e->m_out = 0.0;
+        return;
+    }
+    float out_pk = 0.0f;
     for (int s = 0; s < n; s++) {
         /* the smoothed values */
         e->s_morph = lp1(a80, e->s_morph, t[P_MORPH]);
@@ -1092,8 +1104,10 @@ void tz_process(tz_t *e, const float *inL, const float *inR, float *outL, float 
         if (isnan(o0) || isnan(o1)) { o0 = o1 = 0.0; tz_reset(e); }
         outL[s] = (float)o0;
         if (outR) outR[s] = (float)o1;
+        out_pk = fmaxf(out_pk, fmaxf(fabsf((float)o0), fabsf((float)o1)));
         e->m_in = a > e->m_in ? a : e->m_in * (1.0 - e->m_a);
         double ao = fmax(fabs(o0), fabs(o1));
         e->m_out = ao > e->m_out ? ao : e->m_out * (1.0 - e->m_a);
     }
+    e->quiet_n = in_silent && out_pk < 1e-6f && t[P_FREEZE] <= 0.5f ? e->quiet_n + n : 0;
 }
