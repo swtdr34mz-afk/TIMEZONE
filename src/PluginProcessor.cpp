@@ -3,6 +3,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include <cmath>
+#include "SwtdFolder.h"
 
 /* ------------------------------------------------------------------------------- parameters --- */
 juce::String tzValueText(int i, float v)
@@ -67,7 +68,7 @@ TzProcessor::~TzProcessor() { tz_free(engine); }
 static juce::File settingsFile() { return TzProcessor::userFolder().getChildFile("settings.xml"); }
 juce::File TzProcessor::userFolder()
 {
-    return juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("TIMEZONE");
+    return swtd::folder::of("TIMEZONE");
 }
 static std::unique_ptr<juce::XmlElement> settings() { return juce::XmlDocument::parse(settingsFile()); }
 static void writeSetting(const char *name, double v)
