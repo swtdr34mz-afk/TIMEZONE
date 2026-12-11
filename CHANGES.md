@@ -7,6 +7,7 @@ raises the version, renames "## Unreleased" to it, builds the downloads into the
 Discord post follow.
 
 ## Unreleased
+- Lighter on the CPU: when nothing comes in and the tail has died away, the pedal rests instead of computing silence <!-- no-announce -->
 
 ## 0.1.5
 <!-- no-announce -->
