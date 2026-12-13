@@ -6,12 +6,14 @@
  *   tz_ui_test                                                                                                     */
 #include "../../src/PluginEditor.h"
 #include <cstdio>
+#include <cstdlib>
 
 static int fails = 0;
 static void check(bool ok, const char *what) { std::printf("  [%s] %s\n", ok ? " ok " : "FAIL", what); if (!ok) fails++; }
 
 int main()
 {
+    setenv("SWTD_NO_FIT", "1", 1);   /* sizes kept as they are: the headless screen is small */
     juce::ScopedJuceInitialiser_GUI gui;
     const int W = tz_ui::Panel::W, H = tz_ui::Panel::H;
     juce::MemoryBlock state;

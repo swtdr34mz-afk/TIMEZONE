@@ -1086,6 +1086,7 @@ TzEditor::TzEditor(TzProcessor &p) : AudioProcessorEditor(&p), proc(p), panel(p,
     setSize((int)std::lround(tz_ui::Panel::W * s), (int)std::lround(tz_ui::Panel::H * s));
     setStudio(proc.studio.load());
     startTimer(120);
+    swtd::fitToScreen(*this);   /* never larger than the screen it opens on, HiDPI included */
 }
 
 /* the window as the screen sees it (with whatever scale the host lays on top): too big for the display it is on -
