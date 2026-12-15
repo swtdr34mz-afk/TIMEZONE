@@ -7,6 +7,8 @@ raises the version, renames "## Unreleased" to it, builds the downloads into the
 Discord post follow.
 
 ## Unreleased
+
+## 0.1.13
 - New: the Mac app has its own icon. <!-- no-announce -->
 - Fix: built with JUCE 8.0.15 (window under Wine). <!-- no-announce -->
 
