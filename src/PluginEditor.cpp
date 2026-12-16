@@ -634,6 +634,8 @@ Panel::Panel(TzProcessor &p, Art &a) : proc(p), art(a), display(*this), eraSwitc
     display.onClick = [this](const juce::MouseEvent &) { showPresetMenu(); };
     addAndMakeVisible(display);
     addAndMakeVisible(eraSwitch);
+    kofi.setBounds(juce::Rectangle<int>(22, 22).withCentre(juce::Point<int>(1461, (int)L::STUDIO.y)));
+    addAndMakeVisible(kofi);
     updateDisplay();
     startTimerHz(30);
 }

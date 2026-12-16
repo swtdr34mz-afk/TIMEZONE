@@ -13,6 +13,7 @@
 #pragma once
 #include "PluginProcessor.h"
 #include "SwtdHelp.h"
+#include "SwtdKofi.h"   /* (a copy of swtd-common's) */
 #include "SectionZoom.h"
 #include "Layout.h"
 #include <mutex>
@@ -206,6 +207,7 @@ private:
 
     std::vector<std::unique_ptr<juce::Component>> owned;
     EraSwitch eraSwitch;
+    swtd::KofiButton kofi;   /* in front of the STUDIO label, on its height */
     std::unique_ptr<juce::FileChooser> chooser;
     struct Cache { juce::Image img; int era = -1; };
     Cache cache[2];
