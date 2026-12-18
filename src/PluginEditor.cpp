@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 swtdr34mz (TIMEZONE) */
 #include "PluginEditor.h"
+#include "SwtdGesture.h"
 #include "Metal.h"
 #include "BinaryData.h"
 #include <cmath>
@@ -262,8 +263,8 @@ bool Control::hostMenu(const juce::MouseEvent &e)
                 menu->showNativeMenu(ed->getMouseXYRelative());
     return true;
 }
-void Control::begin() { proc.param(param)->beginChangeGesture(); if (onTouch) onTouch(param); }
-void Control::end() { proc.param(param)->endChangeGesture(); }
+void Control::begin() { swtd::gestureBegin(proc.param(param)); if (onTouch) onTouch(param); }
+void Control::end() { swtd::gestureEnd(proc.param(param)); }
 bool Control::changed()
 {
     float v = value();
@@ -415,7 +416,7 @@ void FootSwitch::mouseDown(const juce::MouseEvent &e)
     repaint();
     if (index == 0) {
         auto *p = proc.param(P_BYPASS);
-        p->beginChangeGesture(); proc.setValue(P_BYPASS, proc.value(P_BYPASS) > 0.5f ? 0.0f : 1.0f); p->endChangeGesture();
+        swtd::gestureBegin(p); proc.setValue(P_BYPASS, proc.value(P_BYPASS) > 0.5f ? 0.0f : 1.0f); swtd::gestureEnd(p);
         panel.message(proc.value(P_BYPASS) > 0.5f ? "BYPASSED - TRAILS" : "ON");
     } else if (index == 1) {
         pressedAt = Panel::now();
@@ -423,7 +424,7 @@ void FootSwitch::mouseDown(const juce::MouseEvent &e)
         startTimer(25);
     } else {
         auto *p = proc.param(P_DIVE);
-        p->beginChangeGesture(); proc.setValue(P_DIVE, 1.0f);
+        swtd::gestureBegin(p); proc.setValue(P_DIVE, 1.0f);
         panel.message("DIVE");
     }
 }
@@ -433,7 +434,7 @@ void FootSwitch::timerCallback()
     if (down && !holding && Panel::now() - pressedAt > 380) {
         holding = true;
         auto &proc = panel.proc;
-        proc.param(P_FREEZE)->beginChangeGesture();
+        swtd::gestureBegin(proc.param(P_FREEZE));
         proc.setValue(P_FREEZE, 1.0f);
         panel.message("FREEZE");
     }
@@ -448,17 +449,17 @@ void FootSwitch::mouseUp(const juce::MouseEvent &e)
         stopTimer();
         if (holding) {
             proc.setValue(P_FREEZE, 0.0f);
-            proc.param(P_FREEZE)->endChangeGesture();
+            swtd::gestureEnd(proc.param(P_FREEZE));
             panel.message("FREEZE OFF");
         } else if (!e.mods.isPopupMenu()) {
             auto *p = proc.param(P_SWELL);
-            p->beginChangeGesture(); proc.setValue(P_SWELL, proc.value(P_SWELL) > 0.5f ? 0.0f : 1.0f); p->endChangeGesture();
+            swtd::gestureBegin(p); proc.setValue(P_SWELL, proc.value(P_SWELL) > 0.5f ? 0.0f : 1.0f); swtd::gestureEnd(p);
             panel.message(proc.value(P_SWELL) > 0.5f ? "SWELL ON" : "SWELL OFF");
         }
         holding = false;
     } else if (index == 2) {
         proc.setValue(P_DIVE, 0.0f);
-        proc.param(P_DIVE)->endChangeGesture();
+        swtd::gestureEnd(proc.param(P_DIVE));
     }
     repaint();
 }
@@ -516,13 +517,13 @@ void EraSwitch::mouseDown(const juce::MouseEvent &e)
     if (k == -1) return;
     if (k == -2) k = ((int)std::lround(proc.value(P_ERA)) + 1) % L::ERAS;
     auto *p = proc.param(P_ERA);
-    p->beginChangeGesture(); proc.setValue(P_ERA, (float)k); p->endChangeGesture();
+    swtd::gestureBegin(p); proc.setValue(P_ERA, (float)k); swtd::gestureEnd(p);
     panel.touched(P_ERA);
 }
 void EraSwitch::mouseWheelMove(const juce::MouseEvent &, const juce::MouseWheelDetails &w)
 {
     auto &proc = panel.proc;
-    int k = (int)std::lround(proc.value(P_ERA)) + (w.deltaY > 0 ? 1 : -1);
+    int k = (int)std::lround(proc.value(P_ERA)) + (swtd::wheelSteps(this, w));
     proc.setValue(P_ERA, (float)juce::jlimit(0, L::ERAS - 1, k));
     panel.touched(P_ERA);
 }
