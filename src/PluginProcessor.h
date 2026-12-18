@@ -4,6 +4,7 @@
  * (dsp/timezone.h), its parameters for the host (every one automatable, saved with the project), the presets as the
  * host's programs and the user's own (SAVE, a folder of them, IMPORT), MIDI in (CC 74 moves HIGH around its knob). */
 #pragma once
+#include <memory>
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <atomic>
 #include "timezone.h"
@@ -11,6 +12,9 @@
 
 class TzProcessor : public juce::AudioProcessor
 {
+public:
+    std::shared_ptr<void> uiKeep;   /* (the editor's drawn parts, see createEditor) */
+private:
 public:
     TzProcessor();
     ~TzProcessor() override;

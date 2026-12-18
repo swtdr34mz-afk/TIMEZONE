@@ -278,6 +278,15 @@ void TzProcessor::setStateInformation(const void *data, int size)
     apvts.replaceState(juce::ValueTree::fromXml(*xml));
 }
 
-juce::AudioProcessorEditor *TzProcessor::createEditor() { return new TzEditor(*this); }
+namespace { struct UiKeep {
+    juce::SharedResourcePointer<tz_ui::UiResources> r0;
+};
+
+} // namespace
+
+juce::AudioProcessorEditor *TzProcessor::createEditor() {
+    /* the drawn panel (knobs, keys, textures) kept while the plugin is loaded, not only while a window is open:
+       closing and opening the editor draws nothing again (freed with this instance, on the message thread) */
+    if (!uiKeep) uiKeep = std::make_shared<UiKeep>(); return new TzEditor(*this); }
 
 juce::AudioProcessor *JUCE_CALLTYPE createPluginFilter() { return new TzProcessor(); }
