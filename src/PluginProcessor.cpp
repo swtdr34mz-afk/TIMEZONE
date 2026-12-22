@@ -4,6 +4,7 @@
 #include "PluginEditor.h"
 #include <cmath>
 #include "SwtdFolder.h"
+#include "SwtdGesture.h"
 
 /* ------------------------------------------------------------------------------- parameters --- */
 juce::String tzValueText(int i, float v)
@@ -121,6 +122,17 @@ void TzProcessor::setValue(int i, float v)
 {
     auto *p = params[(size_t)i];
     p->setValueNotifyingHost(p->convertTo0to1(juce::jlimit(0.0f, tz_param_max(i), v)));
+}
+
+void TzProcessor::chooseEra(int k)
+{
+    k = juce::jlimit(0, ERA_COUNT - 1, k);
+    const int old = juce::jlimit(0, ERA_COUNT - 1, (int)std::lround(value(P_ERA)));
+    if (k == old) return;
+    eraX[(size_t)old].store(value(P_X));
+    auto *pe = params[P_ERA], *px = params[P_X];
+    swtd::gestureBegin(px); setValue(P_X, eraX[(size_t)k].load()); swtd::gestureEnd(px);
+    swtd::gestureBegin(pe); setValue(P_ERA, (float)k); swtd::gestureEnd(pe);
 }
 
 void TzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffer &midi)
@@ -261,6 +273,7 @@ void TzProcessor::getStateInformation(juce::MemoryBlock &dest)
     xml->setAttribute("program", program);
     xml->setAttribute("uiScale2", (double)uiScale.load());
     xml->setAttribute("studio", studio.load());
+    for (int k = 0; k < ERA_COUNT; k++) xml->setAttribute("eraX" + juce::String(k), (double)eraX[(size_t)k].load());
     copyXmlToBinary(*xml, dest);
 }
 
@@ -275,6 +288,10 @@ void TzProcessor::setStateInformation(const void *data, int size)
                                                                                                 : (double)lastScale();
     uiScale.store(v > 0.0 ? (float)juce::jlimit(0.3, 1.5, v) : -1.0f);
     studio.store(xml->getBoolAttribute("studio", lastStudio()));
+    for (int k = 0; k < ERA_COUNT; k++) {
+        auto id = "eraX" + juce::String(k);
+        if (xml->hasAttribute(id)) eraX[(size_t)k].store((float)juce::jlimit(0.0, 1.0, xml->getDoubleAttribute(id)));
+    }
     apvts.replaceState(juce::ValueTree::fromXml(*xml));
 }
 
