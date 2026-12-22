@@ -7,6 +7,8 @@ raises the version, renames "## Unreleased" to it, builds the downloads into the
 Discord post follow.
 
 ## Unreleased
+
+## 1.3
 - Fix: with a long PRE-DELAY (above about half a second) a short note got no reverb at all - the tail showed up under the next note instead. Now it always comes.
 - Fix: after holding DIVE for two seconds or more the tail stayed gone. It spins up again now.
 - Fix: TRAVEL and MORPH no longer pull the tail out of tune (it sank by more than a semitone).
