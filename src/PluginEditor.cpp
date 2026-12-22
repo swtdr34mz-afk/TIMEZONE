@@ -516,15 +516,14 @@ void EraSwitch::mouseDown(const juce::MouseEvent &e)
     int k = at(e.position);
     if (k == -1) return;
     if (k == -2) k = ((int)std::lround(proc.value(P_ERA)) + 1) % L::ERAS;
-    auto *p = proc.param(P_ERA);
-    swtd::gestureBegin(p); proc.setValue(P_ERA, (float)k); swtd::gestureEnd(p);
+    proc.chooseEra(k);
     panel.touched(P_ERA);
 }
 void EraSwitch::mouseWheelMove(const juce::MouseEvent &, const juce::MouseWheelDetails &w)
 {
     auto &proc = panel.proc;
     int k = (int)std::lround(proc.value(P_ERA)) + (swtd::wheelSteps(this, w));
-    proc.setValue(P_ERA, (float)juce::jlimit(0, L::ERAS - 1, k));
+    proc.chooseEra(k);
     panel.touched(P_ERA);
 }
 
@@ -978,6 +977,7 @@ void Choice::mouseDown(const juce::MouseEvent &e)
     const tz_param_t *d = tz_param_info(param);
     int n = d->kind == PK_CHOICE ? d->count : 2;
     int i = juce::jlimit(0, n - 1, (int)(e.position.x / ((float)getWidth() / (float)n)));
+    if (param == P_ERA) { proc.chooseEra(i); if (onTouch) onTouch(param); return; }
     begin(); setValue((float)i); end();
 }
 

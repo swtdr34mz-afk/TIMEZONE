@@ -6,6 +6,7 @@
 #pragma once
 #include <memory>
 #include <juce_audio_utils/juce_audio_utils.h>
+#include <array>
 #include <atomic>
 #include "timezone.h"
 #include "presets.h"
@@ -59,6 +60,10 @@ public:
     juce::RangedAudioParameter *param(int i) const { return params[(size_t)i]; }
     float value(int i) const { auto *p = params[(size_t)i]; return p->convertFrom0to1(p->getValue()); }
     void setValue(int i, float v);          /* (from the panel: notifies the host) */
+    /* the era turned by hand: X means something else in each (GATE, REVERSE, GLITCH ...), so each keeps its own - left
+       as it stood, found again as it was. (Presets and the host's automation set both themselves) */
+    void chooseEra(int k);
+    std::array<std::atomic<float>, ERA_COUNT> eraX{ 0.5f, 0.0f, 0.0f, 0.0f, 0.4f };
 
     std::atomic<float> uiScale{ -1.0f };     /* the window's size, saved with the project; -1: never set */
     std::atomic<bool> studio{ false };       /* the studio view (every parameter on faders) or the pedal */

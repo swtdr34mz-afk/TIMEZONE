@@ -7,6 +7,15 @@ raises the version, renames "## Unreleased" to it, builds the downloads into the
 Discord post follow.
 
 ## Unreleased
+- Fix: with a long PRE-DELAY (above about half a second) a short note got no reverb at all - the tail showed up under the next note instead. Now it always comes.
+- Fix: after holding DIVE for two seconds or more the tail stayed gone. It spins up again now.
+- Fix: TRAVEL and MORPH no longer pull the tail out of tune (it sank by more than a semitone).
+- MORPH keeps its loudness: COSMIC was about 10 dB quieter than PLATE. Presets far up on MORPH sound fuller now.
+- MOD: the vibrato at the top is musical now instead of seasick, and comes in without a click.
+- Every era remembers its own X: turn the era and X stands where you left it there. NEON, KONFETTI and CHROM start as a clean reverb (X at 0) - no sudden gate, reverse or glitches just from switching.
+- FREEZE really holds: the frozen tail no longer sinks away.
+- NEON: GATE opens for quiet playing too, and never lets an old tail out with the next note.
+- Turning MORPH while you play is smoother, without small clicks.
 
 ## 1.2
 - Fix: knobs and the mouse wheel send the DAW one clean automation move each (no stuck touch, no jagged curve); trackpad scrolling no longer races; the phone remote keeps the order of quick moves. <!-- no-announce -->

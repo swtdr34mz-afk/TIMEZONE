@@ -126,10 +126,16 @@ int main(void)
             tz_set_rate(f, (float)RATE);
             int n = RATE * 8;
             float *a = calloc(n, 4), *b = calloc(n, 4), *c = calloc(n, 4);
-            a[0] = 1.0f;
-            tz_process(f, a, a, b, c, n);
-            rt[k] = rt60(b, n);
-            cen[k] = centroid(b + RATE / 5, RATE / 2);
+            /* (several impulses, each into another moment of the modulation, averaged: one alone scatters by 10 %) */
+            rt[k] = cen[k] = 0;
+            for (int q = 0; q < 6; q++) {
+                memset(a, 0, sizeof(float) * (size_t)n);
+                tz_process(f, a, a, b, c, RATE * (q + 1) / 7);
+                a[0] = 1.0f;
+                tz_process(f, a, a, b, c, n);
+                rt[k] += rt60(b, n) / 6.0;
+                cen[k] += 0.5 * (centroid(b + RATE / 5, RATE / 2) + centroid(c + RATE / 5, RATE / 2)) / 6.0;
+            }
             free(a); free(b); free(c); tz_free(f);
         }
         RATE = 48000;
@@ -255,7 +261,13 @@ int main(void)
             tz_set_rate(e, (float)RATE);
             for (int i = 0; i < N; i++) il[i] = i < RATE * 2 ? 0.3f * sinf(2.0f * 3.14159265f * 440.0f * i / RATE) : 0.0f;
             tz_process(e, il, il, ol, or_, N);
-            r[k] = tone(ol + RATE * 3, RATE * 2, 880.0) / (tone(ol + RATE * 3, RATE * 2, 440.0) + 1e-12);
+            /* (a band of +-60 cents: the grains spread the octave, one bin alone scatters) */
+            double hi_ = 0, lo_ = 0;
+            for (double ct = -60; ct <= 60; ct += 3) {
+                double v = tone(ol + RATE * 3, RATE * 2, 880.0 * pow(2.0, ct / 1200.0)), w = tone(ol + RATE * 3, RATE * 2, 440.0 * pow(2.0, ct / 1200.0));
+                hi_ += v * v; lo_ += w * w;
+            }
+            r[k] = sqrt(hi_ / (lo_ + 1e-24));
             if (k) wav("glitter", ol, or_, RATE * 10);
             if (k) { float pk = peak(ol, N); if (pk > 3.0f) r[k] = -1; }
         }
@@ -410,6 +422,54 @@ int main(void)
         double corr = sm / (0.5 * (sl + sr) + 1e-30);
         snprintf(t, sizeof t, "stereo: wide, yet mono-compatible (the sum keeps %.0f %% of the energy)", corr * 100.0);
         check(corr > 0.25 && corr < 0.85, t);
+    }
+
+    /* ---- what a pedal must do while you play (each of these once went wrong) ---- */
+    printf("a hit, then silence: the tail always comes\n");
+    {
+        const int L = RATE * 12;
+        float *a = calloc(L, 4), *b = calloc(L, 4), *c = calloc(L, 4);
+        char t[200];
+#define RUN(from, len) for (int i_ = 0; i_ < (len); i_ += 256) tz_process(f, a + (from) + i_, a + (from) + i_, b + (from) + i_, c + (from) + i_, (len) - i_ < 256 ? (len) - i_ : 256)
+#define WET(m, s) tz_t *f = fresh(); neutral(f); tz_param(f, P_MORPH, m); tz_param(f, P_DECAY, decay_for(s)); tz_param(f, P_MIX, 1.0f); \
+        memset(a, 0, sizeof(float) * (size_t)L); rs = 5
+        {   WET(0.45f, 3); tz_param(f, P_PREDELAY, 1.0f); tz_set_rate(f, (float)RATE);
+            for (int i = 0; i < RATE / 20; i++) a[i] = 0.5f * noise();
+            RUN(0, RATE * 3);
+            double v = rms(b + RATE, RATE);
+            snprintf(t, sizeof t, "PRE-DELAY 1 s: the tail after the silence %.4f", v); check(v > 0.02, t); tz_free(f); }
+        {   WET(0.45f, 20); tz_set_rate(f, (float)RATE);
+            for (int i = 0; i < RATE; i++) a[i] = 0.3f * noise();
+            RUN(0, RATE * 2); tz_param(f, P_DIVE, 1); RUN(RATE * 2, RATE * 4); tz_param(f, P_DIVE, 0); RUN(RATE * 6, RATE * 2);
+            double v = rms(b + RATE * 13 / 2, RATE);
+            snprintf(t, sizeof t, "DIVE held for 4 s: the tail back after it %.4f", v); check(v > 0.01, t); tz_free(f); }
+        {   WET(0.3f, 4); tz_param(f, P_ERA, ERA_NEON); tz_param(f, P_X, 0.32f); tz_set_rate(f, (float)RATE);
+            for (int i = 0; i < RATE / 10; i++) a[i] = 0.7f * noise();
+            for (int i = 0; i < 200; i++) a[RATE * 10 + i] = 0.02f * noise();
+            RUN(0, RATE * 12);
+            double v = rms(b + RATE * 10, RATE / 3);
+            snprintf(t, sizeof t, "GATE: no old tail behind a quiet note 10 s later (%.5f)", v); check(v < 0.002, t); tz_free(f); }
+        {   WET(0.3f, 2); tz_param(f, P_ERA, ERA_NEON); tz_param(f, P_X, 0.5f); tz_set_rate(f, (float)RATE);
+            for (int i = 0; i < RATE * 4; i++) a[i] = 0.0032f * noise();
+            RUN(0, RATE * 4);
+            double v = rms(b + RATE * 2, RATE * 2) / rms(a, RATE * 4);
+            snprintf(t, sizeof t, "GATE: quiet playing opens it too (wet x%.2f)", v); check(v > 0.2, t); tz_free(f); }
+        {   double lv[5], lo = 1e9, hi = 0;
+            for (int m = 0; m < 5; m++) { WET(0.25f * m, 2); tz_set_rate(f, (float)RATE);
+                double z = 0;
+                for (int i = 0; i < RATE * 8; i++) { z = z * 0.98 + 0.02 * noise(); a[i] = (float)(2.0 * z); }
+                RUN(0, RATE * 8);
+                lv[m] = 20.0 * log10(rms(b + RATE * 5, RATE * 3) / rms(a, RATE * 8)); lo = fmin(lo, lv[m]); hi = fmax(hi, lv[m]); tz_free(f); }
+            snprintf(t, sizeof t, "MORPH: one loudness all the way (%.1f %.1f %.1f %.1f %.1f dB)", lv[0], lv[1], lv[2], lv[3], lv[4]); check(hi - lo < 6.5, t); }
+        {   WET(0.08f, 8); tz_param(f, P_TRAVEL, 0.9f); tz_param(f, P_MOD, 0.0f); tz_set_rate(f, (float)RATE);
+            for (int i = 0; i < RATE * 3; i++) a[i] = 0.3f * sinf(2.0f * 3.14159265f * 1000.0f * (float)(i % 48) / 48000.0f);
+            RUN(0, RATE * 7);
+            double best = 0, at = 0;
+            for (double ct = -200; ct <= 200; ct += 4) { double v = tone(b + RATE * 5, RATE / 4, 1000.0 * pow(2.0, ct / 1200.0)); if (v > best) { best = v; at = ct; } }
+            snprintf(t, sizeof t, "TRAVEL: the tail stays in tune (%.0f cents after 2 s)", at); check(fabs(at) < 25, t); tz_free(f); }
+        free(a); free(b); free(c);
+#undef RUN
+#undef WET
     }
 
     printf("the CPU\n");

@@ -168,6 +168,16 @@ static void halfband(double *h)
 }
 
 /* ---------------------------------------------------------------------------- the networks --- */
+/* FREEZE: moving reads lose a little treble on every round, so the held tail sank by 2 dB in ten seconds. Its level is
+   measured when it is caught, and the loop given back just what it loses (never more than 0.05 dB a round) */
+static void hold_trim(double energy, double *esm, double *eref, double *trim, double hold, double a, double settled)
+{
+    *esm = lp1(a, *esm, energy);
+    if (hold < 0.99) { *eref = 0.0; *trim = 1.0; return; }
+    if (settled < 1.0) *eref = *esm;            /* (the first second and a half: the measuring itself settles) */
+    *trim = *esm > 1e-12 ? 1.0 + clampd(0.03 * log(*eref / *esm), 0.0, 0.006) : 1.0;
+}
+
 typedef struct {
     dl_t line[NL];
     ap_t diff[NL];                /* a diffuser in each line's loop */
@@ -181,6 +191,7 @@ typedef struct {
     int mctr;
     double o[NL];
     double energy;
+    double esm, eref, trim;       /* FREEZE: the level when it was caught, kept (hold_trim) */
 } fdn_t;
 
 static void fdn_alloc(fdn_t *f, const double *ms, const double *dms, double rate, double maxsize, uint64_t *rs)
@@ -209,7 +220,7 @@ static void fdn_clear(fdn_t *f)
         f->mcur[i] = 0.0; f->mstep[i] = 0.0;
     }
     f->mctr = 0;
-    f->energy = 0.0;
+    f->energy = f->esm = f->eref = 0.0; f->trim = 1.0;
 }
 /* the three bands' gains for a decay (rt: mid, lo/hi: their multiples); hold: 0..1 (1: nothing lost) */
 static void fdn_gains(fdn_t *f, double size, double diffuse, double rt, double lom, double him, double hold, double rate)
@@ -218,9 +229,9 @@ static void fdn_gains(fdn_t *f, double size, double diffuse, double rt, double l
         double len = f->base[i] * size + (double)f->diff[i].len * diffuse;   /* (the diffuser lengthens the loop) */
         double k = -6.907755278982137 * len / (rt * rate);
         double gm = exp(k), gl = exp(k / lom), gh = exp(k / him);
-        f->gm[i] = gm + (1.0 - gm) * hold;
-        f->gl[i] = gl + (1.0 - gl) * hold;
-        f->gh[i] = gh + (1.0 - gh) * hold;
+        f->gm[i] = (gm + (1.0 - gm) * hold) * f->trim;
+        f->gl[i] = (gl + (1.0 - gl) * hold) * f->trim;
+        f->gh[i] = (gh + (1.0 - gh) * hold) * f->trim;
     }
 }
 /* the modulation of one line: spin (a wave) and wander (a slow random walk) */
@@ -319,6 +330,7 @@ typedef struct {
     double scale;
     double fbl, fbr;
     double energy;
+    double esm, eref, trim;
 } plate_t;
 static const int PL_IN[4] = { 142, 107, 379, 277 };
 static void plate_alloc(plate_t *p, double rate, uint64_t *rs)
@@ -346,7 +358,7 @@ static void plate_clear(plate_t *p)
     for (int k = 0; k < 4; k++) dl_clear(&p->in[k].d);
     dl_clear(&p->mapl); dl_clear(&p->mapr); dl_clear(&p->d1l); dl_clear(&p->d2l); dl_clear(&p->d1r); dl_clear(&p->d2r);
     dl_clear(&p->a2l.d); dl_clear(&p->a2r.d);
-    p->lol = p->hsl = p->lor = p->hsr = p->dcl = p->dcr = p->fbl = p->fbr = p->energy = 0.0;
+    p->lol = p->hsl = p->lor = p->hsr = p->dcl = p->dcr = p->fbl = p->fbr = p->energy = p->esm = p->eref = 0.0; p->trim = 1.0;
 }
 /* (gains per half of the figure eight) */
 static void plate_gains(plate_t *p, double psize, double rt, double lom, double him, double hold, double rate)
@@ -354,7 +366,7 @@ static void plate_gains(plate_t *p, double psize, double rt, double lom, double 
     double half = (672 + 4453 + 1800 + 3720) * p->scale * psize;
     double k = -6.907755278982137 * half / (rt * rate);
     double gm = exp(k), gl = exp(k / lom), gh = exp(k / him);
-    p->gm = gm + (1.0 - gm) * hold; p->gl = gl + (1.0 - gl) * hold; p->gh = gh + (1.0 - gh) * hold;
+    p->gm = (gm + (1.0 - gm) * hold) * p->trim; p->gl = (gl + (1.0 - gl) * hold) * p->trim; p->gh = (gh + (1.0 - gh) * hold) * p->trim;
 }
 static void plate_run(plate_t *p, double x, double psize, double excursion, double indiff, double alo, double ahi,
                       double dca, double *outl, double *outr)
@@ -391,7 +403,7 @@ static void plate_run(plate_t *p, double x, double psize, double excursion, doub
     p->energy = p->fbl * p->fbl + p->fbr * p->fbr;
     /* the output taps */
 #define TAP(d, n) dl_read(&(d), (double)(n) * sc)
-#define TAPA(a, n) dl_tap(&(a).d, (int)((double)(n) * sc))
+#define TAPA(a, n) dl_read(&(a).d, (double)(n) * sc + 1.0)
     *outl = 0.6 * (TAP(p->d1r, 266) + TAP(p->d1r, 2974) - TAPA(p->a2r, 1913) + TAP(p->d2r, 1996) - TAP(p->d1l, 1990)
                    - TAPA(p->a2l, 187) - TAP(p->d2l, 1066));
     *outr = 0.6 * (TAP(p->d1l, 353) + TAP(p->d1l, 3627) - TAPA(p->a2l, 1228) + TAP(p->d2l, 2673) - TAP(p->d1r, 2111)
@@ -437,13 +449,14 @@ struct tz_s {
     double sh_ph[2], sh_ph2[2], sh_val[2][2], gr_env[2];
     /* the coefficients (inside) */
     fdn_set_t hs, cs;
-    double bloom_g, cer_w, p_size, p_exc, alo, ahi, dca, dens, w_plate, w_hall, w_cos, w_er, morph_eff, glitter;
+    double bloom_g, cer_w, p_size, p_exc, p_size_t, p_exc_t, h_size, c_size, v_plate, v_hall, v_cos, k_w, k_esm, k_in, act, hold_n, i_plate, i_hall, i_cos, alo, ahi, dca, dens, w_plate, w_hall, w_cos, w_er, morph_eff, glitter;
     /* base rate: the tone */
     svf_t lo_hp[2], lo_sh[2], hi_lp[2], hi_sh[2];
     svfc_t c_lo_hp, c_lo_sh, c_hi_lp, c_hi_sh;
     /* detectors */
     double env_fast, env_slow, env_rms, env_db;
-    long quiet_n;                         /* samples in a row: nothing in, the output under -120 dB */
+    double gate_ref;                      /* the gate: how loud you have been playing (dB) */
+    long quiet_n;                         /* samples in a row: nothing in, nothing left in the tanks and the pre-delay */
     double age, travel_ph;
     double duck, duck_t;
     double swell_g;
@@ -535,7 +548,7 @@ void tz_reset(tz_t *e)
     }
     fdn_clear(&e->hall); fdn_clear(&e->cosmic); plate_clear(&e->plate);
     e->env_fast = e->env_slow = e->env_rms = 0; e->env_db = -120; e->quiet_n = 0; e->age = 10; e->travel_ph = 0;
-    e->duck = 0; e->swell_g = 1; e->gate_open = 0; e->gate_g = 1; e->rev_ph = 0;
+    e->duck = 0; e->swell_g = 1; e->gate_open = 0; e->gate_g = 1; e->gate_ref = -120; e->rev_ph = 0;
     e->g_state = 0; e->g_left = 0; e->g_amp = 0; e->g_decay = 0;
     e->t_speed = 1; e->t_lag = 0; e->t_xf = 0; e->t_mode = 0;
     e->m_in = e->m_out = e->m_tail = 0;
@@ -550,6 +563,7 @@ static void snap(tz_t *e)
     e->s_echo = t[P_ECHO]; e->s_width = t[P_WIDTH];
     e->s_freeze = t[P_FREEZE] > 0.5f; e->s_byp = t[P_BYPASS] > 0.5f; e->s_swell_on = t[P_SWELL] > 0.5f;
     e->s_size = 1.0;
+    e->p_size = e->p_size_t = e->h_size = e->c_size = 0.0;   /* (set at once) */
     int era = (int)lroundf(t[P_ERA]);
     for (int k = 0; k < ERA_COUNT; k++) e->era_w[k] = k == era ? 1.0 : 0.0;
     e->ctr = 0;
@@ -593,6 +607,7 @@ void tz_set_rate(tz_t *e, float rate)
     e->a300 = 1.0 - exp(-1.0 / (0.3 * r));
     e->a_era = 1.0 - exp(-1.0 / (0.12 * r));
     e->dca = onepole(4.0, ir);
+    e->k_in = 1.0 - exp(-1.0 / (0.03 * ir)); e->k_w = 1.0 - exp(-1.0 / (0.002 * ir)); e->k_esm = 1.0 - exp(-32.0 / (0.4 * r));
     e->k_elp = onepole(6500.0, ir); e->k_ehp = onepole(90.0, ir);
     e->k_f30 = onepole(30.0, r); e->k_f8 = onepole(8.0, r); e->k_f3 = onepole(3.0, r); e->k_f20 = onepole(20.0, r);
     e->k_d25 = onepole(25.0, r); e->k_d12 = onepole(1.2, r); e->k_fa = onepole(300.0, r); e->k_fs = onepole(3.0, r);
@@ -646,6 +661,15 @@ float tz_travel(const tz_t *e) { return (float)e->morph_eff; }
 float tz_swell(const tz_t *e) { return (float)e->swell_g; }
 float tz_era_weight(const tz_t *e, int era) { return era < 0 || era >= ERA_COUNT ? 0.0f : (float)e->era_w[era]; }
 
+/* the rooms change their size slowly - a line getting longer bends the pitch of what goes round in it, a little more
+   each round (TRAVEL and MORPH bent the tail by more than a semitone): 5 cents a second at most; an empty room at once */
+static double slew_size(double cur, double target, double energy, double per_s, double rate)
+{
+    if (cur <= 0.0 || energy < 1e-11) return target;
+    double d = per_s * 32.0 / rate;
+    return cur + clampd(target - cur, -d, d);
+}
+
 /* the coefficients (every 32 base samples, from the smoothed values) */
 static void coefs(tz_t *e)
 {
@@ -667,27 +691,33 @@ static void coefs(tz_t *e)
     double lom = 0.55 + 0.9 * e->s_low;
     double him = (0.12 + 0.88 * fmin(1.0, hi * 1.3)) * (1.0 + 0.25 * w[ERA_CHROM]);
     double hold = e->s_freeze;
+    e->hold_n = hold < 0.99 ? 0.0 : fmin(1.0, e->hold_n + 32.0 / (1.5 * r));
     double dens = w[ERA_KLAR] * (0.2 + 0.8 * e->s_x) + w[ERA_NEON] * 0.8 + w[ERA_KONFETTI] * 0.45 + w[ERA_CHROM] * 0.97 + stern * 0.85;
     e->dens = dens;
     double modmul = w[ERA_KLAR] + 1.9 * w[ERA_NEON] + 1.0 * w[ERA_KONFETTI] + 0.45 * w[ERA_CHROM] + 1.5 * stern;
     double mod = e->s_mod * modmul * (1.0 - 0.55 * hold);
     double size = e->s_size;
     /* the plate */
-    double psize = 0.82 + 0.3 * smooth01(0.0, 0.5, m);
-    e->p_size = psize;
-    e->p_exc = (2.0 + 16.0 * mod) * e->plate.scale;
+    double psize = slew_size(e->p_size_t, 0.82 + 0.3 * smooth01(0.0, 0.5, m), e->plate.energy, 0.003, r);
+    if (e->p_size <= 0.0 || fabs(psize - e->p_size_t) > 0.001) e->p_size = psize;
+    e->p_size_t = psize;
+    e->p_exc_t = (2.0 + 16.0 * mod) * e->plate.scale;
+    hold_trim(e->plate.energy, &e->plate.esm, &e->plate.eref, &e->plate.trim, hold, e->k_esm, e->hold_n);
     plate_gains(&e->plate, psize, rt * 0.9, lom, him, hold, ir);
     /* the hall */
     double hsize = (0.78 + 0.42 * smooth01(0.1, 0.75, m)) * (1.0 + 0.15 * e->s_travel * e->travel_ph) * (1.0 + 0.18 * stern) * size;
+    hsize = e->h_size = slew_size(e->h_size, hsize, e->hall.energy, 0.003, r);
     e->hs.size = hsize;
     e->hs.depth = mod * 0.0009 * ir;
     e->hs.spinrate = 0.6 + 0.8 * e->s_mod;
     e->hs.diffg = 0.12 + 0.3 * dens * smooth01(0.3, 1.0, m);
     e->hs.wave = (int)lroundf(e->target[P_WAVE]);
     e->hs.wanderamt = 0.35;
+    hold_trim(e->hall.energy, &e->hall.esm, &e->hall.eref, &e->hall.trim, hold, e->k_esm, e->hold_n);
     fdn_gains(&e->hall, hsize, e->hs.diffg > 0.001 ? 1.0 : 0.0, rt, lom, him, hold, ir);
     /* the cosmos */
     double csize = (0.85 + 0.35 * smooth01(0.5, 1.0, m)) * (1.0 + 0.2 * stern) * size;
+    csize = e->c_size = slew_size(e->c_size, csize, e->cosmic.energy, 0.003, r);
     e->cs.size = csize;
     e->cs.depth = mod * 0.0028 * ir;
     e->cs.spinrate = 0.35 + 0.5 * e->s_mod;
@@ -697,6 +727,7 @@ static void coefs(tz_t *e)
     /* (a short cosmos: less bloom, fewer far echoes - else it rings on longer than DECAY asks) */
     e->bloom_g = 0.25 + 0.37 * smooth01(0.8, 4.0, rt);
     e->cer_w = 0.3 + 0.7 * smooth01(0.8, 4.0, rt);
+    hold_trim(e->cosmic.energy, &e->cosmic.esm, &e->cosmic.eref, &e->cosmic.trim, hold, e->k_esm, e->hold_n);
     fdn_gains(&e->cosmic, csize, 1.0, rt, lom, him, hold, ir);
     e->alo = onepole(250.0, ir);
     e->ahi = onepole(3800.0, ir);
@@ -749,11 +780,16 @@ static void inner(tz_t *e, double inl, double inr, double *outl, double *outr)
     double in[2] = { inl, inr };
     /* the vibrato before the hall (MOD above 60 %) */
     double vib = clampd((e->s_mod - 0.6) / 0.4, 0.0, 1.0);
+    const double vdep = e->hs.wave == WAVE_SQUARE ? 0.25 : 0.6;
     e->vib_ph += 2.0 * PI * 4.7 / e->ir;
+    /* (MORPH's crossfade and the plate's size, glided from step to step) */
+    e->v_plate = lp1(e->k_w, e->v_plate, e->w_plate); e->v_hall = lp1(e->k_w, e->v_hall, e->w_hall); e->v_cos = lp1(e->k_w, e->v_cos, e->w_cos);
+    e->p_size = lp1(e->k_w, e->p_size, e->p_size_t); e->p_exc = lp1(e->k_w, e->p_exc, e->p_exc_t);
     if (e->vib_ph > 2.0 * PI) e->vib_ph -= 2.0 * PI;
     for (int c = 0; c < 2; c++) {
         dl_write(&e->vib[c], in[c]);
-        if (vib > 0.001) in[c] = dl_read(&e->vib[c], 1.0 + (2.5 + 2.2 * vib * (1.0 + modwave(e->vib_ph + c * 0.6, e->hs.wave))) * ms);
+        /* (always through the line, from no depth at all: no click coming in; at most about 30 cents) */
+        in[c] = dl_read(&e->vib[c], 1.0 + vdep * vib * (1.0 + modwave(e->vib_ph + c * 0.6, e->hs.wave)) * ms);
     }
     /* GLITTER: the last wet sample, an octave up (and two, above 60 %), fed back in */
     double gl[2] = { 0, 0 };
@@ -791,37 +827,45 @@ static void inner(tz_t *e, double inl, double inr, double *outl, double *outr)
     if (e->w_er > 0.001)
         for (int c = 0; c < 2; c++)
             for (int k = 0; k < NER; k++) er[c] += e->er_g[c][k] * dl_tap(&e->erbuf[c], (int)(e->er_d[c][k] * e->ir));
-    if (e->w_cos > 0.001)
+    if (e->v_cos > 0.001)
         for (int k = 0; k < NCER; k++) cer[e->cer_c[k]] += e->cer_g[k] * dl_tap(&e->erbuf[e->cer_c[k] ^ (k & 2 ? 1 : 0)], (int)(e->cer_d[k] * e->ir));
-    double ol = 0, orr = 0;
+    double ol = 0, orr = 0, cl = 0, cr = 0;
+    /* (a reverb MORPH brings in or lets go: its input faded, not switched - that clicked) */
+    e->i_plate = lp1(e->k_in, e->i_plate, e->w_plate > 0.001 ? 1.0 : 0.0);
+    e->i_hall = lp1(e->k_in, e->i_hall, e->w_hall > 0.001 ? 1.0 : 0.0);
+    e->i_cos = lp1(e->k_in, e->i_cos, e->w_cos > 0.001 ? 1.0 : 0.0);
     /* PLATE */
-    if (e->w_plate > 0.001 || e->plate.energy > 1e-12) {
+    if (e->v_plate > 0.001 || e->i_plate > 0.0001 || e->plate.energy > 1e-12) {
         double l, r;
-        plate_run(&e->plate, 0.5 * (pre[0] + pre[1] + gl[0] + gl[1]) * hold_in * (e->w_plate > 0.001 ? 1.0 : 0.0), e->p_size, e->p_exc,
+        plate_run(&e->plate, 0.5 * (pre[0] + pre[1] + gl[0] + gl[1]) * hold_in * e->i_plate, e->p_size, e->p_exc,
                   0.6 + 0.4 * e->dens, e->alo, e->ahi, e->dca, &l, &r);
-        ol += l * e->w_plate * 0.9; orr += r * e->w_plate * 0.9;
+        ol += l * e->v_plate * 0.9; orr += r * e->v_plate * 0.9;
     }
     /* HALL */
-    if (e->w_hall > 0.001 || e->hall.energy > 1e-12) {
-        double l, r, g = e->w_hall > 0.001 ? hold_in : 0.0;
+    if (e->v_hall > 0.001 || e->i_hall > 0.0001 || e->hall.energy > 1e-12) {
+        double l, r, g = hold_in * e->i_hall;
         double erm = 0.45 * e->w_er;
         fdn_run(&e->hall, &e->hs, (dif[0] + erm * er[0]) * g, (dif[1] + erm * er[1]) * g, &l, &r, &e->rs, e->dca);
-        ol += (l + er[0] * 0.55 * hold_in) * e->w_hall * 0.85;
-        orr += (r + er[1] * 0.55 * hold_in) * e->w_hall * 0.85;
+        ol += (l + er[0] * 0.55 * hold_in) * e->v_hall * 0.85;
+        orr += (r + er[1] * 0.55 * hold_in) * e->v_hall * 0.85;
     }
     /* COSMIC: the input blooming through long diffusers first */
-    if (e->w_cos > 0.001 || e->cosmic.energy > 1e-12) {
+    if (e->v_cos > 0.001 || e->i_cos > 0.0001 || e->cosmic.energy > 1e-12) {
         double b[2];
         for (int c = 0; c < 2; c++) {
             double x = dif[c];
             for (int k = 0; k < 4; k++) x = ap_run(&e->bloom[c][k], x, e->bloom_g);
             b[c] = 0.55 * x + 0.25 * dif[c] + 0.35 * e->cer_w * cer[c];
         }
-        double l, r, g = e->w_cos > 0.001 ? hold_in : 0.0;
+        double l, r, g = hold_in * e->i_cos;
         fdn_run(&e->cosmic, &e->cs, b[0] * g, b[1] * g, &l, &r, &e->rs, e->dca);
-        ol += l * e->w_cos * 0.8; orr += r * e->w_cos * 0.8;
+        cl = l * e->v_cos * 0.8; cr = r * e->v_cos * 0.8;
+        ol += cl; orr += cr;
     }
     e->glit_fb[0] = ol; e->glit_fb[1] = orr;
+    /* (the cosmos as loud as the hall: its input blooms, so its tail came out 10 dB too quiet; not in GLITTER's loop) */
+    ol += cl * 1.45; orr += cr * 1.45;
+    e->act = fmax(e->act, fmax(fmax(fabs(ol), fabs(orr)), fmax(fabs(pre[0]), fabs(pre[1]))));
     /* the eras' converters */
     double y[2] = { ol, orr };
     double wn = w[ERA_NEON], wk = w[ERA_KONFETTI];
@@ -840,7 +884,9 @@ static double gate_gain(tz_t *e, double xamt)
 {
     if (xamt < 0.02 || e->s_freeze > 0.02) { e->gate_g = lp1(0.01, e->gate_g, 1.0); return e->gate_g; }   /* (frozen: open) */
     double hold_s = 0.06 + 0.8 * xamt;
-    if (e->env_db > -42.0) e->gate_open = hold_s * e->rate;
+    /* (open down to 36 dB under your playing, at most -42 dB: quiet playing opened it never) */
+    e->gate_ref = fmax(e->env_db, e->gate_ref - 6.0 / e->rate);
+    if (e->env_db > clampd(e->gate_ref - 36.0, -66.0, -42.0)) e->gate_open = hold_s * e->rate;
     else if (e->gate_open > 0) e->gate_open -= 1.0;
     double target = e->gate_open > 0 ? 1.0 : 0.0;
     e->gate_g = lp1(target > e->gate_g ? 0.02 : 0.004, e->gate_g, target);
@@ -973,17 +1019,19 @@ void tz_process(tz_t *e, const float *inL, const float *inR, float *outL, float 
     const int era = (int)lroundf(t[P_ERA]);
     const double fa_env = e->k_fa, fs_env = e->k_fs;
     const double rt_t = tz_decay_s(t[P_DECAY]), pre_t = tz_predelay_ms(t[P_PREDELAY]), sw_t = tz_swell_s(t[P_SWELL_TIME]);
-    /* silence: nothing coming in, the tail long gone (and not frozen) - nothing to compute, the output is silent */
+    /* silence: nothing coming in, the tanks long empty (and not frozen) - nothing to compute, the output is silent */
     int in_silent = 1;
     for (int s = 0; s < n && in_silent; s++)
         if (fabsf(inL[s]) > 1e-9f || (inR && fabsf(inR[s]) > 1e-9f)) in_silent = 0;
-    if (in_silent && e->quiet_n >= (long)(0.5 * r) && t[P_FREEZE] <= 0.5f) {
+    const int resting = e->quiet_n >= (long)(3.5 * r);
+    if (in_silent && resting && t[P_FREEZE] <= 0.5f && t[P_DIVE] <= 0.5f) {
         for (int s = 0; s < n; s++) { outL[s] = 0.0f; if (outR) outR[s] = 0.0f; }
         e->age += (double)n / r;
-        e->m_in = e->m_out = 0.0;
+        e->m_in = e->m_out = e->m_tail = 0.0;
         return;
     }
-    float out_pk = 0.0f;
+    if (resting) snap(e);   /* (woken: the knobs as they stand now, no glide from before the rest) */
+    e->act = 0.0;
     for (int s = 0; s < n; s++) {
         /* the smoothed values */
         e->s_morph = lp1(a80, e->s_morph, t[P_MORPH]);
@@ -1104,10 +1152,12 @@ void tz_process(tz_t *e, const float *inL, const float *inR, float *outL, float 
         if (isnan(o0) || isnan(o1)) { o0 = o1 = 0.0; tz_reset(e); }
         outL[s] = (float)o0;
         if (outR) outR[s] = (float)o1;
-        out_pk = fmaxf(out_pk, fmaxf(fabsf((float)o0), fabsf((float)o1)));
         e->m_in = a > e->m_in ? a : e->m_in * (1.0 - e->m_a);
         double ao = fmax(fabs(o0), fabs(o1));
         e->m_out = ao > e->m_out ? ao : e->m_out * (1.0 - e->m_a);
     }
-    e->quiet_n = in_silent && out_pk < 1e-6f && t[P_FREEZE] <= 0.5f ? e->quiet_n + n : 0;
+    /* rest only when nothing is left inside - not when only the output is silent (a long PRE-DELAY, DIVE holding the tape,
+       NEON's gate shut): the tail still to come was lost, or stuck until the next note. (3.5 s: longer than any buffer) */
+    const int empty = e->act < 1e-6 && e->plate.energy < 1e-11 && e->hall.energy < 1e-11 && e->cosmic.energy < 1e-11;
+    e->quiet_n = in_silent && empty && e->t_mode == 0 && t[P_FREEZE] <= 0.5f ? (e->quiet_n < (1L << 30) ? e->quiet_n + n : e->quiet_n) : 0;
 }

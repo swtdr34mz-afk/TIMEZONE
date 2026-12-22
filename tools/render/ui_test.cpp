@@ -55,6 +55,25 @@ int main()
         check(proc.getProgramName(4) == "GATED DRUMS" && proc.getNumPrograms() >= TZ_NPRESETS, "the presets as the host's programs");
     }
     {
+        /* every era its own X: left and found again, saved with the project; a preset brings its own */
+        juce::MemoryBlock st;
+        {
+            TzProcessor proc;
+            proc.setCurrentProgram(0);
+            proc.setValue(P_X, 0.8f);
+            proc.chooseEra(ERA_NEON);
+            check((int)proc.value(P_ERA) == ERA_NEON && proc.value(P_X) < 1e-3f, "KLAR to NEON: a clean reverb, no gate");
+            proc.setValue(P_X, 0.3f);
+            proc.chooseEra(ERA_KLAR);
+            check(std::abs(proc.value(P_X) - 0.8f) < 1e-3f, "  back to KLAR: its X as it was left");
+            proc.getStateInformation(st);
+        }
+        TzProcessor proc;
+        proc.setStateInformation(st.getData(), (int)st.getSize());
+        proc.chooseEra(ERA_NEON);
+        check(std::abs(proc.value(P_X) - 0.3f) < 1e-3f, "  and NEON's, after the project was loaded again");
+    }
+    {
         /* the footswitches: a tap on SWELL / FREEZE turns SWELL, holding it freezes; DIVE while held; BYPASS a click */
         TzProcessor proc;
         TzEditor ed(proc);
