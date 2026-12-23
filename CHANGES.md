@@ -7,6 +7,8 @@ raises the version, renames "## Unreleased" to it, builds the downloads into the
 Discord post follow.
 
 ## Unreleased
+
+## 1.4
 - Easier to read and to hit: the lettering on the pedal is about a third larger, all small controls (PREV, NEXT, SAVE, STUDIO, ERA, X) are bigger, the MORPH knob a little smaller.
 - The preset menu keeps its normal size, however small you make the window.
 - STUDIO view: larger names, values and buttons.
