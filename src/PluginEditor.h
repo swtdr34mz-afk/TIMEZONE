@@ -196,6 +196,7 @@ public:
     Display display;
     void stepPreset(int d);
     void showPresetMenu();
+    juce::Component *menuTarget() { return getParentComponent() != nullptr ? getParentComponent() : this; }
     void savePreset();
 
 private:

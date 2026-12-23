@@ -181,16 +181,16 @@ def draw_text(img, xy, text, f, anchor="mm", spacing=0):
 
 
 # ------------------------------------------------------------- the layout
-KNOB_SMALL = 50       # radius
-L_KNOBS = [("DECAY", 215, 425), ("PRE-DELAY", 445, 425), ("TRAVEL", 215, 640), ("BREATHE", 445, 640)]
-R_KNOBS = [("LOW", 1355, 425), ("HIGH", 1585, 425), ("MOD", 1355, 640), ("MIX", 1585, 640)]
-MORPH = (900, 478, 112)
-XK = (900, 712, 42)
+KNOB_SMALL = 56       # radius
+L_KNOBS = [("DECAY", 215, 446), ("PRE-DELAY", 445, 446), ("TRAVEL", 215, 668), ("BREATHE", 445, 668)]
+R_KNOBS = [("LOW", 1355, 446), ("HIGH", 1585, 446), ("MOD", 1355, 668), ("MIX", 1585, 668)]
+MORPH = (900, 490, 100)
+XK = (900, 728, 52)
 FOOT = [("BYPASS", 360, 972), ("SWELL / FREEZE", 900, 972), ("DIVE", 1440, 972)]
-MODESW = (1010, 150, 30)
+MODESW = (985, 160, 36)
 MODES = ["KLAR", "NEON", "KONFETTI", "CHROM", "STERNSTAUB"]
 XNAME = {"KLAR": "DENSITY", "NEON": "GATE", "KONFETTI": "REVERSE", "CHROM": "GLITCH", "STERNSTAUB": "GLITTER"}
-DISP = (1250, 72, 1700, 178)
+DISP = (1250, 62, 1700, 168)
 
 if MODE == "KLAR":
     C_LABEL = np.array([0.84, 0.86, 0.88], np.float32)
@@ -206,7 +206,7 @@ elif MODE == "CHROM":
     C_LABEL = np.array([0.035, 0.035, 0.045], np.float32)
     C_HEAD = np.array([0.04, 0.03, 0.07], np.float32)
     C_TICK = np.array([0.06, 0.06, 0.08], np.float32)
-    C_ACC = np.array([0.62, 0.05, 0.48], np.float32)
+    C_ACC = np.array([0.40, 0.015, 0.31], np.float32)
 elif MODE == "NEON":
     C_LABEL = np.array([0.80, 0.80, 0.84], np.float32)
     C_HEAD = np.array([0.95, 0.30, 0.62], np.float32)
@@ -219,10 +219,10 @@ else:
     C_ACC = np.array([0.80, 0.86, 1.00], np.float32)
 
 lab = new_ink(); head = new_ink(); tick = new_ink(); acc = new_ink()
-fL = font(F_BOLD, 21)
+fL = font(F_BOLD, 29)
 fS = font(F_MED, 14)
-fM = font(F_MONO, 16)
-fH = font(F_BOLD, 18)
+fM = font(F_MONO, 22)
+fH = font(F_BOLD, 25)
 
 
 def ticks(img, cx, cy, r0, r1, n=11, wdt=2.2, a0=-135, a1=135, major=(0, 5, 10)):
@@ -236,16 +236,16 @@ def ticks(img, cx, cy, r0, r1, n=11, wdt=2.2, a0=-135, a1=135, major=(0, 5, 10))
 
 
 for name, cx, cy in L_KNOBS + R_KNOBS:
-    draw_text(lab, (cx, cy - KNOB_SMALL - 34), name, fL, spacing=1.2)
+    draw_text(lab, (cx, cy - KNOB_SMALL - 36), name, fL, spacing=1.2)
     ticks(tick, cx, cy, KNOB_SMALL + 9, KNOB_SMALL + 17)
-    draw_text(tick, (cx - 46, cy + 62), "0", fM)
-    draw_text(tick, (cx + 46, cy + 62), "10", fM)
+    draw_text(tick, (cx - 52, cy + 70), "0", fM)
+    draw_text(tick, (cx + 54, cy + 70), "10", fM)
 
 # section heads with their rules
 def section(img, x0, x1, y, title):
     d = ImageDraw.Draw(img)
     draw_text(img, ((x0 + x1) / 2, y), title, fH, spacing=4)
-    tw = len(title) * 15 + 30
+    tw = len(title) * 21 + 34
     d.line([(x0 * S, y * S), ((x0 + x1) / 2 * S - tw / 2 * S, y * S)], fill=255, width=int(1.6 * S))
     d.line([((x0 + x1) / 2 * S + tw / 2 * S, y * S), (x1 * S, y * S)], fill=255, width=int(1.6 * S))
 
@@ -253,40 +253,40 @@ def section(img, x0, x1, y, title):
 def tabrect(cx, cy, text, f, spacing):
     d = ImageDraw.Draw(new_ink())
     w_ = (sum(d.textlength(ch, font=f) for ch in text) / S) + spacing * (len(text) - 1)
-    return [cx - w_ / 2, cy - 13, w_, 26]
-LAYOUT["tabs"] = {"SPACE": tabrect(330, 312, "SPACE", fH, 4), "TONE": tabrect(1470, 312, "TONE", fH, 4),
-                  "MORPH": tabrect(900, 478 - 112 - 74, "MORPH", font(F_BOLD, 26), 6)}
-section(head, 120, 540, 312, "SPACE")
-section(head, 1260, 1680, 312, "TONE")
+    return [cx - w_ / 2, cy - 14, w_, 28]
+LAYOUT["tabs"] = {"SPACE": tabrect(330, 315, "SPACE", fH, 4), "TONE": tabrect(1470, 315, "TONE", fH, 4),
+                  "MORPH": tabrect(900, 490 - 100 - 84, "MORPH", font(F_BOLD, 32), 6)}
+section(head, 120, 540, 315, "SPACE")
+section(head, 1260, 1680, 315, "TONE")
 
 # MORPH: its scale and the three rooms round it
 mx, my, mr = MORPH
 ticks(tick, mx, my, mr + 12, mr + 22, n=31, wdt=2.0, major=(0, 15, 30))
-draw_text(head, (mx, my - mr - 74), "MORPH", font(F_BOLD, 26), spacing=6)
-fR = font(F_BOLD, 17)
+draw_text(head, (mx, my - mr - 84), "MORPH", font(F_BOLD, 32), spacing=6)
+fR = font(F_BOLD, 24)
 for txt, ang in (("PLATE", -135), ("HALL", 0), ("COSMIC", 135)):
     a = math.radians(ang)
-    rr = mr + 44
+    rr = mr + (44 if not ang else 58)
     draw_text(lab, (mx + rr * math.sin(a), my - rr * math.cos(a) + (8 if ang else 0)), txt, fR, spacing=2)
 # X: the knob that changes its job
 xx_, xy_, xr_ = XK
 ticks(tick, xx_, xy_, xr_ + 9, xr_ + 16, n=11)
-draw_text(lab, (xx_, xy_ - xr_ - 32), XNAME[MODE], fL, spacing=1.2)
+draw_text(lab, (xx_, xy_ - xr_ - 34), XNAME[MODE], fL, spacing=1.2)
 d = ImageDraw.Draw(acc)
-cxb, cyb = xx_ - 92, xy_
-d.ellipse([(cxb - 14) * S, (cyb - 14) * S, (cxb + 14) * S, (cyb + 14) * S], outline=255, width=int(2 * S))
-draw_text(acc, (cxb, cyb + 1), "X", font(F_BOLD, 17))
+cxb, cyb = xx_ - 112, xy_
+d.ellipse([(cxb - 19) * S, (cyb - 19) * S, (cxb + 19) * S, (cyb + 19) * S], outline=255, width=int(2 * S))
+draw_text(acc, (cxb, cyb + 1), "X", font(F_BOLD, 24))
 
 # the era switch's legend
 sx, sy, sr = MODESW
-draw_text(head, (sx, sy + sr + 30), "ERA", fH, spacing=5)
+draw_text(head, (sx, sy + sr + 36), "ERA", fH, spacing=5)
 mode_pos = {}
 for i, m in enumerate(MODES):
     a = math.radians(-90 + 45 * i)
-    rr = sr + 22
+    rr = sr + 24
     px, py = sx + rr * math.sin(a), sy - rr * math.cos(a)
     mode_pos[m] = (a, px, py)
-    lx, ly = sx + (sr + 34) * math.sin(a), sy - (sr + 34) * math.cos(a)
+    lx, ly = sx + (sr + 38) * math.sin(a), sy - (sr + 38) * math.cos(a)
     anc = "rm" if i < 2 else ("mb" if i == 2 else "lm")
     if i == 2:
         ly -= 0
@@ -296,21 +296,21 @@ for i, m in enumerate(MODES):
 
 # the footswitches' legends
 for name, cx, cy in FOOT:
-    draw_text(head, (cx, cy - 150), name, font(F_BOLD, 22), spacing=2)
+    draw_text(head, (cx, cy - 158), name, font(F_BOLD, 30), spacing=2)
 sub = {"BYPASS": "TRAILS RING OUT", "SWELL / FREEZE": "TAP: SWELL  HOLD: FREEZE", "DIVE": "HOLD: TAPE STOP"}
 for name, cx, cy in FOOT:
-    draw_text(tick, (cx, cy - 125), sub[name], fM, spacing=1)
+    draw_text(tick, (cx, cy - 123), sub[name], fM, spacing=1)
 
 # the header
 draw_text(tick, (110, 214), "STEREO REVERB  //  FIVE ERAS", fM, anchor="lm", spacing=1.5)
-draw_text(tick, (DISP[2], DISP[3] + 18), "PRESET - CLICK FOR THE LIST", fM, anchor="rm", spacing=1)
+draw_text(tick, (DISP[2], DISP[3] + 20), "PRESET - CLICK FOR THE LIST", fM, anchor="rm", spacing=1)
 for i, t in enumerate(("PREV", "NEXT", "SAVE")):
-    draw_text(tick, (1300 + i * 80, 262), t, fM)
+    draw_text(tick, (1300 + i * 90, 276), t, fM)
 for i, t in enumerate(("IN", "OUT")):
-    draw_text(tick, (1590 + i * 70, 262), t, fM)
-draw_text(tick, (110, 1058), "RIGHT CLICK ANY KNOB: MIDI LEARN", fM, anchor="lm", spacing=1)
-draw_text(tick, (1557, 1058), "STUDIO", fM, anchor="rm", spacing=1)
-draw_text(acc, (1702, 1058), "swtdr34mz", font(F_BOLD, 18), anchor="rm")
+    draw_text(tick, (1590 + i * 74, 276), t, fM)
+draw_text(tick, (110, 1049), "RIGHT CLICK ANY KNOB: MIDI LEARN", fM, anchor="lm", spacing=1)
+draw_text(tick, (1498, 1049), "STUDIO", fM, anchor="rm", spacing=1)
+draw_text(acc, (1702, 1049), "swtdr34mz", font(F_BOLD, 23), anchor="rm")
 
 # the 80s grid, screen printed in the lower band
 grid = new_ink()
@@ -347,11 +347,11 @@ if MODE == "KONFETTI":
             continue
         if px_ < 820 and py_ < 255:
             continue
-        if 760 < px_ < 1040 and 255 < py_ < 335:           # MORPH's name
+        if 760 < px_ < 1040 and 240 < py_ < 350:           # MORPH's name
             continue
-        if 285 < py_ < 340 and (100 < px_ < 560 or 1240 < px_ < 1700):   # the section heads
+        if 295 < py_ < 350 and (100 < px_ < 560 or 1240 < px_ < 1700):   # the section heads
             continue
-        if 1250 < px_ < 1720 and 180 < py_ < 290:          # the preset buttons and their legends
+        if 1250 < px_ < 1720 and 165 < py_ < 300:          # the preset buttons and their legends
             continue
         if any(abs(px_ - cx) < 190 and cy - 180 < py_ < cy - 95 for _, cx, cy in FOOT):   # the footswitch legends
             continue
@@ -748,12 +748,12 @@ free[:] = free * (1 - smooth(sr + 30, sr + 6, rr))
 
 # the small buttons (preset) and their caps
 for i in range(3):
-    cx, cy = 1300 + i * 80, 228
+    cx, cy = 1300 + i * 90, 232
     rr, th = disc_r(cx, cy)
-    m = smooth(15.7, 14.3, rr)
-    ring = smooth(19.5, 18.5, rr) * (1 - m)
+    m = smooth(21.7, 20.3, rr)
+    ring = smooth(25.5, 24.5, rr) * (1 - m)
     put(ring, h=40 + 2.0 * ring, a=np.array([0.7, 0.7, 0.72], np.float32), m=1.0, k=1.0, g=300)
-    cap = 40 + 7 + 2.5 * np.sqrt(np.clip(1 - (rr / 15) ** 2, 0, 1))
+    cap = 40 + 7 + 2.5 * np.sqrt(np.clip(1 - (rr / 21) ** 2, 0, 1))
     if MODE in ("NEON", "KLAR"):
         put(m, h=cap, a=np.array([0.03, 0.03, 0.035], np.float32), m=0, k=0.8, g=150, c=0.5)
     elif MODE == "KONFETTI":
@@ -763,20 +763,20 @@ for i in range(3):
         put(m, h=cap, a=np.array([0.55, 0.62, 0.72], np.float32), m=0, k=1.0, g=260, c=0.6)
     else:
         put(m, h=cap, a=np.array([0.86, 0.80, 0.84], np.float32), m=0, k=1.0, g=300, c=0.8)
-    free[:] = free * (1 - smooth(34, 20, rr))
+    free[:] = free * (1 - smooth(40, 26, rr))
 
 # the STUDIO button (every parameter on faders)
-STUDIO = (1578, 1057)
+STUDIO = (1534, 1048)
 rr, th = disc_r(*STUDIO)
-m = smooth(10.7, 9.3, rr)
-ring = smooth(13.5, 12.5, rr) * (1 - m)
+m = smooth(17.7, 16.3, rr)
+ring = smooth(21.0, 20.0, rr) * (1 - m)
 put(ring, h=40 + 1.6 * ring, a=np.array([0.7, 0.7, 0.72], np.float32), m=1.0, k=1.0, g=300)
 capc = {"NEON": [0.03, 0.03, 0.035], "KLAR": [0.03, 0.03, 0.035], "KONFETTI": [0.60, 0.52, 0.80], "CHROM": [0.55, 0.62, 0.72],
         "STERNSTAUB": [0.86, 0.80, 0.84]}[MODE]
-put(m, h=40 + 5 + 2.0 * np.sqrt(np.clip(1 - (rr / 10) ** 2, 0, 1)), a=np.array(capc, np.float32), m=0, k=0.8, g=150, c=0.5)
-free[:] = free * (1 - smooth(24, 14, rr))
-LAYOUT["studio"] = {"x": STUDIO[0], "y": STUDIO[1], "r": 10}
-LAYOUT["buttons"] = [{"x": 1300 + i * 80, "y": 228, "r": 15} for i in range(3)]
+put(m, h=40 + 5 + 2.0 * np.sqrt(np.clip(1 - (rr / 17) ** 2, 0, 1)), a=np.array(capc, np.float32), m=0, k=0.8, g=150, c=0.5)
+free[:] = free * (1 - smooth(31, 21, rr))
+LAYOUT["studio"] = {"x": STUDIO[0], "y": STUDIO[1], "r": 17}
+LAYOUT["buttons"] = [{"x": 1300 + i * 90, "y": 232, "r": 21} for i in range(3)]
 LAYOUT["foot"] = [{"name": n, "x": cx, "y": cy, "r": 27} for n, cx, cy in FOOT]
 LAYOUT["modesw"] = {"x": MODESW[0], "y": MODESW[1], "r": MODESW[2], "labels": [[m_, float(mode_pos[m_][1]), float(mode_pos[m_][2])] for m_ in MODES]}
 
@@ -792,7 +792,7 @@ elif MODE == "CHROM":
     LEDC = {"on": np.array([0.35, 0.55, 1.0]), "cy": np.array([0.35, 0.55, 1.0])}
 else:
     LEDC = {"on": np.array([0.75, 0.80, 1.0]), "cy": np.array([1.0, 0.70, 0.90])}
-led_list = [(1590, 228, 1.0, "cy"), (1660, 228, 1.0, "cy"),
+led_list = [(1590, 232, 1.0, "cy"), (1664, 232, 1.0, "cy"),
             (360, 885, 1.0, "on"), (900, 885, 0.0, "on"), (1440, 885, 0.0, "on")]
 if PLUGIN:
     led_list = [(a, b, 0.0, c) for a, b, _, c in led_list]
@@ -1062,7 +1062,7 @@ elif MODE == "CHROM":
                   (sl_, np.array([0.03, 0.03, 0.04], np.float32))]
 
 
-wear = np.clip(0.97 + noise(1.0, 61, 0.06) - 0.35 * smooth(1.6, 2.4, noise(14, 62, 1.0)), 0, 1)
+wear = np.clip(0.97 + noise(1.0, 61, 0.06) - 0.18 * smooth(1.6, 2.4, noise(14, 62, 1.0)), 0, 1)
 if MODE == "NEON":
     # the grid worn off where the boots go
     footwear = np.ones((H, W), np.float32)
