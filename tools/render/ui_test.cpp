@@ -178,6 +178,34 @@ int main()
         check(panel.era == ERA_NEON && mid > 0.2f && mid < 0.8f && panel.fade >= 1.0f, m);
         tz_ui::Panel::clock = nullptr;
     }
+    {
+        /* a small window (reported: "at 75 % the menus are too small to read"): the preset menu keeps its size */
+        TzProcessor proc;
+        TzEditor ed(proc);
+        ed.setSize(W * 4 / 10, H * 4 / 10);
+        const float sc = juce::Component::getApproximateScaleFactorForComponent(ed.getPanel().menuTarget());
+        char m[120]; std::snprintf(m, sizeof m, "a 40 %% window: its menus at their full size (%.2f)", sc);
+        check(std::abs(sc - 1.0f) < 0.01f, m);
+    }
+    {
+        /* every era's name on the panel is a button for that era, over its whole width */
+        TzProcessor proc;
+        TzEditor ed(proc);
+        auto &panel = ed.getPanel();
+        const juce::Point<int> name[5][2] = { { { 862, 160 }, { 908, 160 } }, { { 884, 108 }, { 928, 108 } }, { { 936, 77 }, { 1034, 77 } }, { { 1040, 108 }, { 1100, 108 } }, { { 1062, 160 }, { 1188, 160 } } };
+        int bad = 0;
+        for (int e = 0; e < 5; e++)
+            for (auto at : name[e]) {
+                proc.chooseEra((e + 2) % 5);
+                auto *c = panel.getComponentAt(at);
+                if (c == nullptr || c == &panel) { bad++; continue; }
+                auto q = (at - c->getPosition()).toFloat();
+                c->mouseDown(juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(), q, juce::ModifierKeys::leftButtonModifier, 1.0f, 0, 0, 0, 0, c, c,
+                                              juce::Time::getCurrentTime(), q, juce::Time::getCurrentTime(), 1, false));
+                if ((int)std::lround(proc.value(P_ERA)) != e) { std::printf("    era %d at %d, %d\n", e, at.x, at.y); bad++; }
+            }
+        check(bad == 0, "the ERA switch: a click on each name, at either end of it");
+    }
     std::printf(fails ? "%d FAILED\n" : "all ok\n", fails);
     return fails ? 1 : 0;
 }

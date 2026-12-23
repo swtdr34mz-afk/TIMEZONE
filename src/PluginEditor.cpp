@@ -17,7 +17,7 @@ namespace L = tz_layout;
 namespace {
 constexpr float PI = 3.14159265f;
 /* the swtdr34mz colours: the logo's cyan on black, the site's text and its muted grey-green */
-const Colour CYAN(0xff00f6ff), TEXT(0xffd9fbfc), MUTED(0xff7a9799), FACE(0xff0c0f10);
+const Colour CYAN(0xff00f6ff), TEXT(0xffd9fbfc), MUTED(0xff9fbabc), FACE(0xff0c0f10);
 /* the knobs in the layout's order, and their parameters */
 const int KNOB_PARAM[L::KNOBS] = { P_DECAY, P_PREDELAY, P_TRAVEL, P_BREATHE, P_LOW, P_HIGH, P_MOD, P_MIX, P_MORPH, P_X };
 const char *const ERA_TAG[L::ERAS] = { "KLAR  MODERN", "NEON  80s", "KONFETTI 90s", "CHROM  Y2K", "STERNSTAUB" };
@@ -480,7 +480,7 @@ void HwButton::mouseUp(const juce::MouseEvent &) { down = false; repaint(); }
 EraSwitch::EraSwitch(Panel &p) : panel(p)
 {
     const auto &s = L::ERA_SWITCH;
-    setBounds(juce::Rectangle<float>(s.x - 150.0f, s.y - 82.0f, 300.0f, 132.0f).getSmallestIntegerContainer());
+    setBounds(juce::Rectangle<float>(s.x - 140.0f, s.y - 104.0f, 356.0f, 148.0f).getSmallestIntegerContainer());
     setTitle("ERA");
 }
 int EraSwitch::at(P2 p) const
@@ -489,14 +489,15 @@ int EraSwitch::at(P2 p) const
     const auto &s = L::ERA_SWITCH;
     if (p.getDistanceFrom({ s.x, s.y }) < s.r + 6.0f) return -2;   /* (the knob itself: one on) */
     /* the names: left of the left dots, above the top one, right of the right ones */
-    static const float dx[L::ERAS] = { -42, -36, 0, 36, 62 }, dy[L::ERAS] = { 0, -4, -18, -4, 0 };
-    int best = -1; float bd = 1e9f;
+    static const float w[L::ERAS] = { 53, 53, 106, 66, 132 };             /* (as printed: tools/art/tz_art.py) */
     for (int k = 0; k < L::ERAS; k++) {
-        P2 d(L::ERA_DOT[k].x, L::ERA_DOT[k].y);
-        float dist = juce::jmin(p.getDistanceFrom(d), p.getDistanceFrom(d + P2(dx[k], dy[k])));
-        if (dist < bd) { bd = dist; best = k; }
+        const P2 d(L::ERA_DOT[k].x, L::ERA_DOT[k].y);
+        const auto name = k == 2 ? juce::Rectangle<float>(d.x - w[k] * 0.5f, d.y - 36.0f, w[k], 40.0f)
+                                 : juce::Rectangle<float>(k < 2 ? d.x - 14.0f - w[k] : d.x - 4.0f, d.y - 24.0f, w[k] + 18.0f, 32.0f)
+                                       .translated(0.0f, k == 0 || k == 4 ? 8.0f : 0.0f);
+        if (name.expanded(6.0f, 4.0f).contains(p)) return k;
     }
-    return bd < 40.0f ? best : -1;
+    return -1;
 }
 bool EraSwitch::hitTest(int x, int y) { return at({ (float)x, (float)y }) != -1; }
 void EraSwitch::mouseMove(const juce::MouseEvent &e)
@@ -634,7 +635,7 @@ Panel::Panel(TzProcessor &p, Art &a) : proc(p), art(a), display(*this), eraSwitc
     display.onClick = [this](const juce::MouseEvent &) { showPresetMenu(); };
     addAndMakeVisible(display);
     addAndMakeVisible(eraSwitch);
-    kofi.setBounds(juce::Rectangle<int>(22, 22).withCentre(juce::Point<int>(1461, (int)L::STUDIO.y)));
+    kofi.setBounds(juce::Rectangle<int>(34, 34).withCentre(juce::Point<int>(1382, (int)L::STUDIO.y)));
     addAndMakeVisible(kofi);
     updateDisplay();
     startTimerHz(30);
@@ -829,7 +830,9 @@ void Panel::showPresetMenu()
     m.addItem(1001, "Import presets ...");
     m.addItem(1002, "Open the preset folder");
     m.addItem(1003, "Look again (the folder)");
-    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&display), [this](int r) {
+    /* (the menu at the size menus have, however small the window: a menu takes its target's scale, and the display's is the
+       window's. So its target is the editor - which has only the host's HiDPI scale - and its place the display) */
+    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(menuTarget()).withTargetScreenArea(display.getScreenBounds()), [this](int r) {
         if (r > 0 && r < 1000) { proc.setCurrentProgram(r - 1); message(proc.getProgramName(r - 1)); }
         if (r == 1000) savePreset();
         if (r == 1001) {
@@ -888,9 +891,9 @@ std::vector<szoom::Section> Panel::zoomSections() const
 {
     auto box = [](const L::Box &b) { return juce::Rectangle<float>(b.x - 2.0f, b.y, b.w + 24.0f, b.h); };
     return {
-        { { 116.0f, 300.0f, 432.0f, 428.0f }, box(L::TAB_SPACE) },
-        { { 735.0f, 300.0f, 330.0f, 470.0f }, box(L::TAB_MORPH) },
-        { { 1252.0f, 300.0f, 436.0f, 428.0f }, box(L::TAB_TONE) },
+        { { 112.0f, 302.0f, 436.0f, 450.0f }, box(L::TAB_SPACE) },
+        { { 735.0f, 292.0f, 330.0f, 492.0f }, box(L::TAB_MORPH) },
+        { { 1252.0f, 302.0f, 436.0f, 450.0f }, box(L::TAB_TONE) },
     };
 }
 
@@ -909,6 +912,7 @@ std::vector<std::pair<juce::String, juce::Rectangle<float>>> Panel::parts() cons
     v.push_back({ "button STUDIO", { L::STUDIO.x - L::STUDIO.r, L::STUDIO.y - L::STUDIO.r, L::STUDIO.r * 2.0f, L::STUDIO.r * 2.0f } });
     for (int i = 0; i < 5; i++) v.push_back({ "led " + juce::String(i), { L::LED[i].x - 12.0f, L::LED[i].y - 12.0f, 24.0f, 24.0f } });
     v.push_back({ "display", display.getBounds().toFloat() });
+    v.push_back({ "ko-fi", kofi.getBounds().toFloat() });
     v.push_back({ "era switch", { L::ERA_SWITCH.x - L::ERA_SWITCH.r, L::ERA_SWITCH.y - L::ERA_SWITCH.r, L::ERA_SWITCH.r * 2.0f, L::ERA_SWITCH.r * 2.0f } });
     return v;
 }
@@ -927,7 +931,7 @@ void Fader::paint(juce::Graphics &g)
     g.fillRect(juce::Rectangle<float>(fill.getRight() - 1.5f, r.getY() + 3.0f, 3.0f, r.getHeight() - 6.0f));
     auto txt = tzValueText(param, value());
     if (param == P_X) txt = juce::String((int)std::lround(value() * 100.0f)) + " %";
-    g.setFont(Fonts::get().code(19.0f));
+    g.setFont(Fonts::get().code(28.0f));
     g.setColour(TEXT);
     g.drawText(txt, r.reduced(12.0f, 0.0f), juce::Justification::centredRight);
 }
@@ -966,7 +970,7 @@ void Choice::paint(juce::Graphics &g)
         g.setColour(on ? CYAN.withAlpha(0.85f) : Colour(0xff050707)); g.fillRoundedRectangle(s, 6.0f);
         g.setColour(on ? CYAN : Colour(0xff233033)); g.drawRoundedRectangle(s, 6.0f, 1.4f);
         g.setColour(on ? Colour(0xff031012) : MUTED);
-        g.setFont(Fonts::get().heavy(17.0f));
+        g.setFont(Fonts::get().heavy(25.0f));
         juce::String t = d->kind == PK_CHOICE ? juce::String(d->choice[i]) : juce::String(i ? "ON" : "OFF");
         g.drawFittedText(t, s.reduced(4.0f, 0.0f).toNearestInt(), juce::Justification::centred, 1, 0.8f);
     }
@@ -986,7 +990,7 @@ struct Row { int param; int kind; };   /* kind: 0 fader, 1 choice */
 const Row COL_A[] = { { P_MORPH, 0 }, { P_TRAVEL, 0 }, { P_BREATHE, 0 }, { P_DECAY, 0 }, { P_PREDELAY, 0 }, { P_ECHO, 0 }, { P_MOD, 0 }, { P_WAVE, 1 } };
 const Row COL_B[] = { { P_LOW, 0 }, { P_HIGH, 0 }, { P_X, 0 }, { P_MIX, 0 }, { P_WIDTH, 0 }, { P_SWELL_TIME, 0 }, { P_ERA, 1 } };
 const int SWITCHES[] = { P_SWELL, P_FREEZE, P_DIVE, P_BYPASS };
-constexpr float ROW0 = 178.0f, ROWH = 92.0f, XA = 80.0f, XB = 940.0f, CW = 780.0f;
+constexpr float ROW0 = 156.0f, ROWH = 97.0f, LABEL = 38.0f, CTRL = 46.0f, XA = 80.0f, XB = 940.0f, CW = 780.0f;
 }
 
 StudioView::StudioView(TzProcessor &p) : proc(p)
@@ -998,7 +1002,7 @@ StudioView::StudioView(TzProcessor &p) : proc(p)
         std::unique_ptr<Control> c;
         if (r.kind == 0) c = std::make_unique<Fader>(proc, r.param, touched);
         else c = std::make_unique<Choice>(proc, r.param, touched);
-        c->setBounds(juce::Rectangle<float>(x, y + 32.0f, CW, 40.0f).toNearestInt());
+        c->setBounds(juce::Rectangle<float>(x, y + LABEL, CW, CTRL).toNearestInt());
         addAndMakeVisible(*c);
         controls.push_back(std::move(c));
     };
@@ -1006,11 +1010,11 @@ StudioView::StudioView(TzProcessor &p) : proc(p)
     for (size_t i = 0; i < std::size(COL_B); i++) add(COL_B[i], XB, ROW0 + ROWH * (float)i);
     for (int i = 0; i < 4; i++) {
         auto c = std::make_unique<Choice>(proc, SWITCHES[i], touched);
-        c->setBounds(juce::Rectangle<float>(XA + (float)i * 410.0f, 948.0f, 380.0f, 40.0f).toNearestInt());
+        c->setBounds(juce::Rectangle<float>(XA + (float)i * 420.0f, ROW0 + ROWH * 8.0f + LABEL, 380.0f, CTRL).toNearestInt());
         addAndMakeVisible(*c);
         controls.push_back(std::move(c));
     }
-    pedalBox = { 1440.0f, 56.0f, 280.0f, 60.0f };
+    pedalBox = { 1390.0f, 52.0f, 330.0f, 66.0f };
     pedal.setBounds(pedalBox.toNearestInt());
     pedal.onPress = [this](const juce::MouseEvent &) { if (onPedal) onPedal(); };
     pedal.setMouseCursor(juce::MouseCursor::PointingHandCursor);
@@ -1033,32 +1037,32 @@ void StudioView::paint(juce::Graphics &g)
     g.setColour(Colour(0xff1a2426)); g.drawRoundedRectangle(24.0f, 24.0f, (float)W - 48.0f, (float)H - 48.0f, 18.0f, 2.0f);
     g.setColour(CYAN); g.setFont(f.heavy(54.0f));
     g.drawText("TIMEZONE", 78, 46, 600, 70, juce::Justification::centredLeft);
-    g.setColour(MUTED); g.setFont(f.code(17.0f));
-    g.drawText(juce::String("STUDIO VIEW  //  EVERY PARAMETER  //  V") + JucePlugin_VersionString, 80, 112, 900, 26, juce::Justification::centredLeft);
+    g.setColour(MUTED); g.setFont(f.code(22.0f));
+    g.drawText(juce::String("STUDIO VIEW  //  EVERY PARAMETER  //  V") + JucePlugin_VersionString, 80, 110, 1000, 30, juce::Justification::centredLeft);
     /* the way back */
     g.setColour(Colour(0xff050707)); g.fillRoundedRectangle(pedalBox, 10.0f);
     g.setColour(CYAN); g.drawRoundedRectangle(pedalBox, 10.0f, 1.6f);
-    g.setFont(f.heavy(20.0f)); g.drawText("BACK TO THE PEDAL", pedalBox, juce::Justification::centred);
+    g.setFont(f.heavy(28.0f)); g.drawText("BACK TO THE PEDAL", pedalBox, juce::Justification::centred);
     /* the labels */
     int era = juce::jlimit(0, L::ERAS - 1, (int)std::lround(proc.value(P_ERA)));
-    g.setFont(f.heavy(22.0f));
+    g.setFont(f.heavy(30.0f));
     for (auto &c : controls) {
         juce::String n = tzParamName(c->param);
         if (c->param == P_X) { char x[24]; tz_x_name(era, x, (int)sizeof x); n = juce::String("X  -  ") + juce::String(x) + "  (" + juce::String(tz_param_info(P_ERA)->choice[era]) + ")"; }
         if (c->param == P_MORPH) n = "MORPH  -  " + tzValueText(P_MORPH, c->value());
         g.setColour(TEXT);
-        g.drawText(n, c->getX(), c->getY() - 34, c->getWidth(), 30, juce::Justification::centredLeft);
+        g.drawText(n, c->getX(), c->getY() - 37, c->getWidth(), 36, juce::Justification::centredLeft);
     }
-    g.setColour(MUTED); g.setFont(f.code(15.0f));
-    g.drawText("RIGHT CLICK ANY FADER: MIDI LEARN  //  SHIFT: FINE  //  DOUBLE CLICK: DEFAULT", 80, 1030, 1200, 26, juce::Justification::centredLeft);
-    g.setColour(CYAN); g.setFont(f.heavy(18.0f));
-    g.drawText("swtdr34mz", W - 280, 1030, 200, 26, juce::Justification::centredRight);
+    g.setColour(MUTED); g.setFont(f.code(22.0f));
+    g.drawText("RIGHT CLICK ANY FADER: MIDI LEARN  //  SHIFT: FINE  //  DOUBLE CLICK: DEFAULT", 80, 1044, 1240, 30, juce::Justification::centredLeft);
+    g.setColour(CYAN); g.setFont(f.heavy(24.0f));
+    g.drawText("swtdr34mz", W - 280, 1044, 200, 30, juce::Justification::centredRight);
 }
 
 std::vector<std::pair<juce::String, juce::Rectangle<float>>> StudioView::parts() const
 {
     std::vector<std::pair<juce::String, juce::Rectangle<float>>> v;
-    for (auto &c : controls) v.push_back({ tzParamName(c->param), c->getBounds().toFloat().withTop((float)c->getY() - 34.0f) });
+    for (auto &c : controls) v.push_back({ tzParamName(c->param), c->getBounds().toFloat().withTop((float)c->getY() - 37.0f) });
     v.push_back({ "back", pedalBox });
     return v;
 }
@@ -1069,12 +1073,13 @@ TzEditor::TzEditor(TzProcessor &p) : AudioProcessorEditor(&p), proc(p), panel(p,
     float s = proc.uiScale.load();
     firstOpen = s <= 0.0f;
     if (s <= 0.0f) {
-        /* the first time: its own size (100 %), smaller only where the screen is too small for it (then 90 % of its
-           width, 85 % of its height). Never larger: on a 4K screen "as large as the screen allows" was huge. */
+        /* the first time: its own size (100 %), smaller only where the screen is too small for it (then 70 % of its
+           width, 80 % of its height). Never larger: on a 4K screen "as large as the screen allows" was huge, and a window
+           that fills a 1920 x 1200 screen leaves no room for the DAW. */
         auto area = juce::Rectangle<int>(0, 0, 1920, 1080);
         if (auto *d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
             area = d->userArea;
-        s = juce::jmin(1.0f, (float)area.getWidth() * 0.9f / (float)tz_ui::Panel::W, (float)area.getHeight() * 0.85f / (float)tz_ui::Panel::H);
+        s = juce::jmin(1.0f, (float)area.getWidth() * 0.7f / (float)tz_ui::Panel::W, (float)area.getHeight() * 0.8f / (float)tz_ui::Panel::H);
     }
     s = juce::jlimit(0.3f, 1.5f, s);
     addAndMakeVisible(panel);
@@ -1093,7 +1098,7 @@ TzEditor::TzEditor(TzProcessor &p) : AudioProcessorEditor(&p), proc(p), panel(p,
 }
 
 /* the window as the screen sees it (with whatever scale the host lays on top): too big for the display it is on -
-   smaller, to 90 % x 85 % of it the first time, never past 96 % x 94 % */
+   smaller, to 72 % x 82 % of it the first time, never past 96 % x 94 % */
 void TzEditor::timerCallback()
 {
     if (++fitChecks > 50) { stopTimer(); return; }
@@ -1102,7 +1107,7 @@ void TzEditor::timerCallback()
     const auto *d = juce::Desktop::getInstance().getDisplays().getDisplayForRect(sb.toNearestInt());
     if (d == nullptr || sb.isEmpty()) return;
     const auto area = d->userArea.toFloat();
-    const float fw = firstOpen ? 0.9f : 0.96f, fh = firstOpen ? 0.85f : 0.94f;
+    const float fw = firstOpen ? 0.72f : 0.96f, fh = firstOpen ? 0.82f : 0.94f;
     const float k = juce::jmin(1.0f, area.getWidth() * fw / sb.getWidth(), area.getHeight() * fh / sb.getHeight());
     if (k < 0.98f)
         setSize(juce::jmax(tz_ui::Panel::W * 3 / 10, (int)std::lround((float)getWidth() * k)),

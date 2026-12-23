@@ -7,6 +7,10 @@ raises the version, renames "## Unreleased" to it, builds the downloads into the
 Discord post follow.
 
 ## Unreleased
+- Easier to read and to hit: the lettering on the pedal is about a third larger, all small controls (PREV, NEXT, SAVE, STUDIO, ERA, X) are bigger, the MORPH knob a little smaller.
+- The preset menu keeps its normal size, however small you make the window.
+- STUDIO view: larger names, values and buttons.
+- The first window opens smaller (at most 70 % of the screen width), so there is room for the DAW.
 
 ## 1.3
 - Fix: with a long PRE-DELAY (above about half a second) a short note got no reverb at all - the tail showed up under the next note instead. Now it always comes.

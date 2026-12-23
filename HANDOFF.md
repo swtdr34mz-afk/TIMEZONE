@@ -1,6 +1,10 @@
 # TIMEZONE - where it stands
 
-- Engine check (22.12.2026): eight engine faults found by measuring and fixed, see CHANGES.md "Unreleased".
-  The new tests are in tests/demo.c ("a hit, then silence: the tail always comes"); the 1.2 engine fails all six of them.
-- Released with the version after 1.2 (PR #31). A version to listen to: labels `hold` + `test` (Windows only); then take both off, add `mac`.
+- Readability round (23.12.2026, branch `readable`, bug report "GUI is too unergonomic", 1920 x 1200 screen): lettering a third
+  larger, small controls bigger, MORPH smaller, the preset menu at full size in any window, STUDIO view larger, first window at
+  most 70 % of the screen width. Approved 23.12.2026 (PR #32).
+- With that release: new pictures on the homepage (card, manual, thumbnail), then set the Discord bug thread to fixed.
+- The art: tools/art/tz_art.py (about 3 min per era at 2.5 x), then make_layout.py. Places that depend on the art by hand:
+  EraSwitch::at (widths of the names), zoomSections, the Ko-fi button.
 - Every era remembers its own X (TzProcessor::chooseEra, eraX, saved in the state); presets and automation set ERA and X directly.
+- Tests: tests/demo.c (engine), tools/render/ui_test.cpp (window; needs a screen of at least 1920 x 1200 under xvfb).
