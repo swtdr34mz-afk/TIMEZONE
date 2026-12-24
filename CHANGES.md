@@ -7,6 +7,8 @@ raises the version, renames "## Unreleased" to it, builds the downloads into the
 Discord post follow.
 
 ## Unreleased
+
+## 1.5
 - STUDIO view: the lettering inside the buttons (ERA, MOD WAVE, ON / OFF) is about a third larger, the values too. The buttons stay as big as they were.
 
 ## 1.4
