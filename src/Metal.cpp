@@ -13,6 +13,15 @@
 #include <mutex>
 #include <thread>
 #include <vector>
+#include "SwtdPicture.h"
+
+namespace tz_metal { thread_local int maxThreads = 0; }
+static int threads()
+{
+    const int n = juce::jlimit(1, 16, (int)std::thread::hardware_concurrency());
+    return tz_metal::maxThreads > 0 ? juce::jmin(tz_metal::maxThreads, n) : n;
+}
+
 
 namespace tz_metal
 {
@@ -145,7 +154,7 @@ template <class MAP, class MAT>
 juce::Image traceSolid(float sc, float x0, float y0, float WU, float HU, float zTop, V3 panelCol, MAP map, MAT mat)
 {
     const int W = juce::jmax(4, (int)std::ceil(WU * sc)), H = juce::jmax(4, (int)std::ceil(HU * sc));
-    juce::Image img(juce::Image::ARGB, W, H, true);
+    juce::Image img = swtd::picture(juce::Image::ARGB, W, H, true);
     std::vector<juce::PixelARGB> px((size_t)W * (size_t)H);
     TgScene s;
     s.panel = panelCol;
@@ -229,7 +238,7 @@ juce::Image traceSolid(float sc, float x0, float y0, float WU, float HU, float z
                 px[(size_t)y * (size_t)W + (size_t)x] = juce::PixelARGB(c8(a), c8(r * a), c8(g * a), c8(b * a));
             }
     };
-    int nt = juce::jlimit(1, 16, (int)std::thread::hardware_concurrency());
+    int nt = threads();
     std::vector<std::thread> pool;
     for (int i = 1; i < nt; i++) pool.emplace_back(rows, H * i / nt, H * (i + 1) / nt);
     rows(0, H / nt);
@@ -456,6 +465,7 @@ struct KnobG {
     std::vector<juce::uint8> panel;       /* per pixel: the knob's shadow on the panel, where the rays missed it */
     std::mutex lock;
     std::map<int, juce::Image> shaded;    /* (a few angles kept) */
+    std::map<int, juce::Image> quick;
     std::vector<int> order;
 };
 const V3 RD = norm3({0.0f, -0.5f, -1.0f}), LDIR = norm3({-0.4f, -0.5f, 1.25f});
@@ -526,7 +536,7 @@ std::shared_ptr<KnobG> buildKnob(const KP &k, float sc)
                 g->panel[(size_t)y * (size_t)g->W + (size_t)x] = q8(shA / 4.0f);
             }
     };
-    int nt = juce::jlimit(1, 16, (int)std::thread::hardware_concurrency());
+    int nt = threads();
     std::vector<std::thread> pool;
     for (int i = 1; i < nt; i++) pool.emplace_back(rows, g->H * i / nt, g->H * (i + 1) / nt);
     rows(0, g->H / nt);
@@ -535,24 +545,26 @@ std::shared_ptr<KnobG> buildKnob(const KP &k, float sc)
 }
 
 /* the knob turned by deg (clockwise, as the pointer): the light worked out again on the turned surface */
-juce::Image shadeKnob(const KnobG &g, float deg)
+juce::Image shadeKnob(const KnobG &g, float deg, bool quick = false)
 {
     const KP &k = g.k;
     TgScene s;
     s.panel = k.under;
     const float a = deg * 0.0174532925f, ca = std::cos(a), sa = std::sin(a);
-    juce::Image img(juce::Image::ARGB, g.W, g.H, true);
-    std::vector<juce::PixelARGB> px((size_t)g.W * (size_t)g.H);
+    const int step = quick ? 2 : 1, OW = g.W / step, OH = g.H / step;    /* (quick: one sample of each of four pixels makes one) */
+    juce::Image img = swtd::picture(juce::Image::ARGB, OW, OH, true);
+    std::vector<juce::PixelARGB> px((size_t)OW * (size_t)OH);
     const float knurlK = (k.plastic ? 0.8f : 1.0f) * k.kr;
     auto rows = [&](int ya, int yb) {
         for (int y = ya; y < yb; ++y)
-            for (int x = 0; x < g.W; ++x) {
+            for (int x = 0; x < OW; ++x) {
                 float aR = 0, aG = 0, aB = 0, cov = 0;
                 for (int si = 0; si < 4; ++si) {
-                    const size_t i = ((size_t)y * (size_t)g.W + (size_t)x) * 4 + (size_t)si;
+                    const int fx = quick ? 2 * x + (si & 1) : x, fy = quick ? 2 * y + (si >> 1) : y;
+                    const size_t i = ((size_t)fy * (size_t)g.W + (size_t)fx) * 4 + (size_t)si;
                     const float t = g.t[i];
                     if (t < 0.0f) continue;
-                    float pxu = g.x0 + ((float)x + 0.25f + 0.5f * (float)(si & 1)) / g.sc, pyu = g.y0 + ((float)y + 0.25f + 0.5f * (float)(si >> 1)) / g.sc;
+                    float pxu = g.x0 + ((float)fx + 0.25f + 0.5f * (float)(si & 1)) / g.sc, pyu = g.y0 + ((float)fy + 0.25f + 0.5f * (float)(si >> 1)) / g.sc;
                     V3 p = add3(v3(pxu, pyu + 0.5f * g.ZT, g.ZT), mul3(RD, t));
                     V3 n = v3((float)g.n[i * 3] / 32000.0f, (float)g.n[i * 3 + 1] / 32000.0f, (float)g.n[i * 3 + 2] / 32000.0f);
                     const int id = g.id[i];
@@ -598,22 +610,22 @@ juce::Image shadeKnob(const KnobG &g, float deg)
                     aR += tone(c.x) * 1.18f; aG += tone(c.y) * 1.18f; aB += tone(c.z) * 1.18f;
                     cov += 1.0f;
                 }
-                float covA = cov / 4.0f, sA = (float)g.panel[(size_t)y * (size_t)g.W + (size_t)x] / 255.0f;
+                float covA = cov / 4.0f, sA = (float)g.panel[(size_t)(y * step) * (size_t)g.W + (size_t)(x * step)] / 255.0f;
                 float al = covA + sA * (1.0f - covA), kk = al > 0.0f && cov > 0.0f ? covA / al / cov : 0.0f;
                 auto c8 = [](float v) { return (juce::uint8)juce::jlimit(0, 255, (int)std::lround(v * 255.0f)); };
                 float rC = cov > 0 ? aR * kk : 0.0f, gC = cov > 0 ? aG * kk : 0.0f, bC = cov > 0 ? aB * kk : 0.0f;
-                px[(size_t)y * (size_t)g.W + (size_t)x] = juce::PixelARGB(c8(al), c8(rC * al), c8(gC * al), c8(bC * al));
+                px[(size_t)y * (size_t)OW + (size_t)x] = juce::PixelARGB(c8(al), c8(rC * al), c8(gC * al), c8(bC * al));
             }
     };
-    int nt = juce::jlimit(1, 16, (int)std::thread::hardware_concurrency());
+    int nt = quick ? 1 : threads();
     std::vector<std::thread> pool;
-    for (int i = 1; i < nt; i++) pool.emplace_back(rows, g.H * i / nt, g.H * (i + 1) / nt);
-    rows(0, g.H / nt);
+    for (int i = 1; i < nt; i++) pool.emplace_back(rows, OH * i / nt, OH * (i + 1) / nt);
+    rows(0, OH / nt);
     for (auto &th : pool) th.join();
     juce::Image::BitmapData bd(img, juce::Image::BitmapData::writeOnly);
-    for (int y = 0; y < g.H; ++y)
-        for (int x = 0; x < g.W; ++x)
-            *reinterpret_cast<juce::PixelARGB *>(bd.getPixelPointer(x, y)) = px[(size_t)y * (size_t)g.W + (size_t)x];
+    for (int y = 0; y < OH; ++y)
+        for (int x = 0; x < OW; ++x)
+            *reinterpret_cast<juce::PixelARGB *>(bd.getPixelPointer(x, y)) = px[(size_t)y * (size_t)OW + (size_t)x];
     return img;
 }
 } // namespace
@@ -684,12 +696,18 @@ bool prepareKnob(float R, int variant, float wear, int style, juce::Colour tint,
     if (g->shaded.empty()) g->shaded[0] = shadeKnob(*g, 0.0f);       /* (its first picture ready, too) */
     return true;
 }
-juce::Image knob(float R, int variant, float wear, int style, juce::Colour tint, juce::Colour under, float sc, float deg, bool onlyIfReady)
+juce::Image knob(float R, int variant, float wear, int style, juce::Colour tint, juce::Colour under, float sc, float deg, bool onlyIfReady, bool moving)
 {
     auto g = knobRecord(R, variant, wear, style, tint, under, sc, onlyIfReady);
     if (g == nullptr) return {};
     const int q = (int)std::lround(deg * 2.0f);          /* (half a degree) */
     std::lock_guard<std::mutex> l(g->lock);
+    if (moving) {                                        /* (every two degrees, kept until it rests: a sweep comes by again) */
+        auto &im = g->quick[(int)std::lround(deg * 0.5f)];
+        if (!im.isValid()) im = shadeKnob(*g, std::round(deg * 0.5f) * 2.0f, true);
+        return im;
+    }
+    g->quick.clear();
     if (auto it = g->shaded.find(q); it != g->shaded.end()) return it->second;
     auto img = shadeKnob(*g, (float)q * 0.5f);
     g->shaded[q] = img;
