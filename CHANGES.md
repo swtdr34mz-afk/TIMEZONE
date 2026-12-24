@@ -7,6 +7,7 @@ raises the version, renames "## Unreleased" to it, builds the downloads into the
 Discord post follow.
 
 ## Unreleased
+- STUDIO view: the lettering inside the buttons (ERA, MOD WAVE, ON / OFF) is about a third larger, the values too. The buttons stay as big as they were.
 
 ## 1.4
 - Easier to read and to hit: the lettering on the pedal is about a third larger, all small controls (PREV, NEXT, SAVE, STUDIO, ERA, X) are bigger, the MORPH knob a little smaller.
