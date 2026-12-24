@@ -237,6 +237,9 @@ class Choice : public Control
 public:
     Choice(TzProcessor &p, int pr, std::function<void(int)> t) : Control(p, pr, std::move(t)) {}
     void paint(juce::Graphics &) override;
+    struct Row { juce::StringArray names; std::vector<float> ends; float height = 33.0f; };
+    Row row() const;
+    int at(float x) const;          /* the button at this place */
     void mouseDown(const juce::MouseEvent &) override;
 };
 class StudioView : public juce::Component, private juce::Timer
@@ -247,6 +250,7 @@ public:
     std::function<void()> onPedal;
     static constexpr int W = 1800, H = 1120;
     std::vector<std::pair<juce::String, juce::Rectangle<float>>> parts() const;
+    const std::vector<std::unique_ptr<Control>> &all() const { return controls; }
 private:
     void timerCallback() override;
     TzProcessor &proc;

@@ -148,6 +148,20 @@ int main()
         test(parts, { 56.0f, 50.0f, (float)W - 112.0f, (float)H - 100.0f });
         auto sp = ed.getStudio().parts();
         test(sp, { 24.0f, 24.0f, (float)W - 48.0f, (float)H - 48.0f });
+        /* the buttons of the studio view: large lettering, every name whole inside its button, a click in its middle hits it */
+        int rows = 0, wrong = 0;
+        for (auto &c : ed.getStudio().all())
+            if (auto *ch = dynamic_cast<tz_ui::Choice *>(c.get())) {
+                const auto o = ch->row(); rows++; float from = 1.0f;
+                if (o.height < 30.0f) wrong++;
+                for (int i = 0; i < o.names.size(); i++) {
+                    const float to = o.ends[(size_t)i];
+                    if (juce::GlyphArrangement::getStringWidth(tz_ui::Fonts::get().heavy(o.height), o.names[i]) > to - from - 12.0f || ch->at((from + to) * 0.5f) != i) wrong++;
+                    from = to;
+                }
+                if (from > (float)ch->getWidth()) wrong++;
+            }
+        check(rows == 6 && wrong == 0, "the studio view's buttons: large names, none cut off, each click on the right one");
         auto sections = ed.getPanel().zoomSections();
         for (auto &a : parts) {
             if (!a.first.startsWith("knob")) continue;

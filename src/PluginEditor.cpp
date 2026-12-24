@@ -931,7 +931,7 @@ void Fader::paint(juce::Graphics &g)
     g.fillRect(juce::Rectangle<float>(fill.getRight() - 1.5f, r.getY() + 3.0f, 3.0f, r.getHeight() - 6.0f));
     auto txt = tzValueText(param, value());
     if (param == P_X) txt = juce::String((int)std::lround(value() * 100.0f)) + " %";
-    g.setFont(Fonts::get().code(28.0f));
+    g.setFont(Fonts::get().code(31.0f));
     g.setColour(TEXT);
     g.drawText(txt, r.reduced(12.0f, 0.0f), juce::Justification::centredRight);
 }
@@ -957,30 +957,50 @@ void Fader::mouseDoubleClick(const juce::MouseEvent &e)
 }
 void Fader::mouseWheelMove(const juce::MouseEvent &, const juce::MouseWheelDetails &w) { begin(); setValue(value() + w.deltaY * 0.05f * hi()); end(); }
 
-void Choice::paint(juce::Graphics &g)
+/* the buttons' names, the lettering as large as the row allows, and where each button ends: a long name gets a wider button */
+Choice::Row Choice::row() const
 {
     const tz_param_t *d = tz_param_info(param);
-    int n = d->kind == PK_CHOICE ? d->count : 2;
-    int sel = (int)std::lround(value());
-    auto r = getLocalBounds().toFloat().reduced(1.0f);
-    float w = r.getWidth() / (float)n;
+    Row o; const int n = d->kind == PK_CHOICE ? d->count : 2;
+    for (int i = 0; i < n; i++) o.names.add(d->kind == PK_CHOICE ? juce::String(d->choice[i]) : juce::String(i ? "ON" : "OFF"));
+    const float w = (float)getWidth() - 2.0f, air = 24.0f;
+    auto wide = [](const juce::String &t, float h) { return juce::GlyphArrangement::getStringWidth(Fonts::get().heavy(h), t); };
+    float sum = 0.0f;
+    for (o.height = 33.0f; ; o.height -= 0.5f) {
+        sum = 0.0f; for (auto &t : o.names) sum += wide(t, o.height) + air;
+        if (sum <= w || o.height <= 20.0f) break;
+    }
+    const float spare = (w - sum) / (float)n; float x = 1.0f;
+    bool even = true; for (auto &t : o.names) if (wide(t, o.height) + air > w / (float)n) even = false;
+    for (auto &t : o.names) { x += even ? w / (float)n : wide(t, o.height) + air + spare; o.ends.push_back(x); }
+    return o;
+}
+void Choice::paint(juce::Graphics &g)
+{
+    const Row o = row();
+    const int n = o.names.size(), sel = (int)std::lround(value());
+    const auto r = getLocalBounds().toFloat().reduced(1.0f);
     for (int i = 0; i < n; i++) {
-        auto s = juce::Rectangle<float>(r.getX() + w * (float)i, r.getY(), w, r.getHeight()).reduced(2.0f, 0.0f);
+        const float x0 = i ? o.ends[(size_t)i - 1] : r.getX();
+        auto s = juce::Rectangle<float>(x0, r.getY(), o.ends[(size_t)i] - x0, r.getHeight()).reduced(2.0f, 0.0f);
         bool on = i == sel;
         g.setColour(on ? CYAN.withAlpha(0.85f) : Colour(0xff050707)); g.fillRoundedRectangle(s, 6.0f);
         g.setColour(on ? CYAN : Colour(0xff233033)); g.drawRoundedRectangle(s, 6.0f, 1.4f);
-        g.setColour(on ? Colour(0xff031012) : MUTED);
-        g.setFont(Fonts::get().heavy(25.0f));
-        juce::String t = d->kind == PK_CHOICE ? juce::String(d->choice[i]) : juce::String(i ? "ON" : "OFF");
-        g.drawFittedText(t, s.reduced(4.0f, 0.0f).toNearestInt(), juce::Justification::centred, 1, 0.8f);
+        g.setColour(on ? Colour(0xff031012) : TEXT.withAlpha(0.8f));
+        g.setFont(Fonts::get().heavy(o.height));
+        g.drawText(o.names[i], s, juce::Justification::centred, false);
     }
+}
+int Choice::at(float x) const
+{
+    const Row o = row();
+    for (size_t i = 0; i + 1 < o.ends.size(); i++) if (x < o.ends[i]) return (int)i;
+    return (int)o.ends.size() - 1;
 }
 void Choice::mouseDown(const juce::MouseEvent &e)
 {
     if (hostMenu(e)) return;
-    const tz_param_t *d = tz_param_info(param);
-    int n = d->kind == PK_CHOICE ? d->count : 2;
-    int i = juce::jlimit(0, n - 1, (int)(e.position.x / ((float)getWidth() / (float)n)));
+    const int i = at(e.position.x);
     if (param == P_ERA) { proc.chooseEra(i); if (onTouch) onTouch(param); return; }
     begin(); setValue((float)i); end();
 }
@@ -1042,7 +1062,7 @@ void StudioView::paint(juce::Graphics &g)
     /* the way back */
     g.setColour(Colour(0xff050707)); g.fillRoundedRectangle(pedalBox, 10.0f);
     g.setColour(CYAN); g.drawRoundedRectangle(pedalBox, 10.0f, 1.6f);
-    g.setFont(f.heavy(28.0f)); g.drawText("BACK TO THE PEDAL", pedalBox, juce::Justification::centred);
+    g.setFont(f.heavy(32.0f)); g.drawText("BACK TO THE PEDAL", pedalBox, juce::Justification::centred);
     /* the labels */
     int era = juce::jlimit(0, L::ERAS - 1, (int)std::lround(proc.value(P_ERA)));
     g.setFont(f.heavy(30.0f));
