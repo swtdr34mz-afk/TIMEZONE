@@ -5,6 +5,7 @@
 #include "Metal.h"
 #include "BinaryData.h"
 #include <cmath>
+#include "SwtdPicture.h"
 
 using namespace tz_ui;
 using juce::Colour;
@@ -173,9 +174,9 @@ inline float wear(int e, int i)
     return juce::jlimit(0.0f, 1.0f, W[e] + 0.25f * (float)((i * 37 + e * 11) % 7) / 6.0f - 0.1f);
 }
 /* the knob turned to its value (the traced shape lit again at that angle: knurl, scratches, pattern all turn) */
-inline juce::Image knob(int e, int i, float deg, bool onlyIfReady)
+inline juce::Image knob(int e, int i, float deg, bool onlyIfReady, bool moving)
 {
-    return tz_metal::knob(radius(i), e * 16 + i, wear(e, i), tz_layout::KNOB[e][i].style, tint(e, i), under(e), SC, deg, onlyIfReady);
+    return tz_metal::knob(radius(i), e * 16 + i, wear(e, i), tz_layout::KNOB[e][i].style, tint(e, i), under(e), SC, deg, onlyIfReady, moving);
 }
 inline void prepareKnob(int e, int i)
 {
@@ -186,11 +187,11 @@ inline juce::Image foot(int e, int i, bool down, bool onlyIfReady)
     return tz_metal::footswitch(down, 1 + i * 2, under(e), SC * FS_K, onlyIfReady);
 }
 /* all of one era's (on the art's thread); false: stopped */
-inline bool traceAll(int e, const std::atomic<bool> &quit)
+inline bool traceAll(int e, const std::atomic<bool> &quit, const std::function<bool()> &leave)
 {
-    for (int i = 0; i < tz_layout::KNOBS; i++) { if (quit) return false; prepareKnob(e, i); }
+    for (int i = 0; i < tz_layout::KNOBS; i++) { if (quit || leave()) return false; prepareKnob(e, i); }
     for (int i = 0; i < 3; i++)
-        for (int d = 0; d < 2; d++) { if (quit) return false; foot(e, i, d == 1, false); }
+        for (int d = 0; d < 2; d++) { if (quit || leave()) return false; foot(e, i, d == 1, false); }
     return true;
 }
 } // namespace parts
@@ -218,11 +219,11 @@ void Art::run()
     /* the era wanted first - its picture, then its parts - then the others' pictures, then their parts */
     while (!quit) {
         int e = -1;
-        bool trace = false;
+        bool trace = false, seen = false;
         {
             std::lock_guard<std::mutex> l(lock);
             if (next >= 0 && !img[next].isValid()) e = next;
-            else if (next >= 0 && !parts[next]) e = next, trace = true;
+            else if (next >= 0 && !parts[next]) e = next, trace = seen = true;
             for (int k = 0; k < L::ERAS && e < 0; k++)
                 if (!img[k].isValid()) e = k;
             for (int k = 0; k < L::ERAS && e < 0; k++)
@@ -230,15 +231,19 @@ void Art::run()
         }
         if (e < 0) return;
         if (trace) {
-            if (!parts::traceAll(e, quit)) return;
+            tz_metal::maxThreads = seen ? 0 : 1;      /* (an era nobody looks at yet: on one core, there is time) */
+            if (!parts::traceAll(e, quit, [this, e, seen] { std::lock_guard<std::mutex> l(lock); return !seen && next != e && next >= 0 && !parts[next]; })) {
+                if (quit) return;
+                continue;                             /* (another era was chosen meanwhile: that one first) */
+            }
             std::lock_guard<std::mutex> l(lock);
             parts[e] = true;
             continue;
         }
         int size = 0;
         const void *data = artData(e, size);
-        auto decoded = juce::ImageFileFormat::loadFrom(data, (size_t)size);
-        if (!decoded.isValid()) decoded = juce::Image(juce::Image::RGB, 64, 40, true);
+        auto decoded = swtd::soft(juce::ImageFileFormat::loadFrom(data, (size_t)size));
+        if (!decoded.isValid()) decoded = swtd::picture(juce::Image::RGB, 64, 40, true);
         std::lock_guard<std::mutex> l(lock);
         img[e] = decoded;
     }
@@ -340,12 +345,21 @@ void Knob::paint(juce::Graphics &g)
     if (panel.fade < 1.0f) paintEra(g, panel.fromEra, 1.0f, norm);
     paintEra(g, panel.era, panel.fade, norm);
 }
+/* whether it is to be painted again: it moved (the quick picture), or came to rest (the full one) */
+bool Knob::turned()
+{
+    const auto t = juce::Time::getMillisecondCounter();
+    const bool first = drawn < -50.0f;
+    if (changed()) { turning = !first; turnedAt = t; return true; }
+    if (turning && t - turnedAt > 220) { turning = false; return true; }
+    return false;
+}
 /* one era's knob: the traced solid (its picture fills this component), its pointer on its top */
 void Knob::paintEra(juce::Graphics &g, int e, float alpha, float norm)
 {
     if (alpha < 0.01f) return;
     const float deg = -135.0f + 270.0f * norm;
-    auto img = parts::knob(e, index, deg, !panel.art.partsReady(e));
+    auto img = parts::knob(e, index, deg, !panel.art.partsReady(e), turning);
     if (!img.isValid()) return;                      /* (still being traced: a moment after the window opens) */
     g.setOpacity(alpha);
     g.drawImage(img, getLocalBounds().toFloat(), juce::RectanglePlacement::stretchToFit);
@@ -767,7 +781,7 @@ void Panel::timerCallback()
         for (auto *f : feet) f->repaint();
         display.repaint();
     } else {
-        for (auto *k : knobs) if (k->changed()) k->repaint();
+        for (auto *k : knobs) if (k->turned()) k->repaint();
     }
     /* the knobs and footswitches traced (a moment after the first window opens): shown */
     if (art.partsReady(era) != partsShown) {

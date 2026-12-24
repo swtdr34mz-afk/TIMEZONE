@@ -18,6 +18,7 @@
 #include "Layout.h"
 #include <mutex>
 #include <thread>
+#include "SwtdPicture.h"
 
 namespace tz_ui {
 
@@ -95,8 +96,11 @@ public:
     void mouseUp(const juce::MouseEvent &) override;
     void mouseDoubleClick(const juce::MouseEvent &) override;
     void mouseWheelMove(const juce::MouseEvent &, const juce::MouseWheelDetails &) override;
+    bool turned();                           /* to be painted again? */
     const int index;
 private:
+    bool turning = false;                    /* being turned: the quick picture */
+    juce::uint32 turnedAt = 0;
     void paintEra(juce::Graphics &g, int era, float alpha, float norm);
     Panel &panel;
 };
@@ -280,5 +284,6 @@ private:
     void timerCallback() override;
     bool firstOpen = false;
     int fitChecks = 0, shownChecks = 0;
+    swtd::SoftWindow softWindow{*this};          /* Windows: drawn in software (SwtdPicture.h) */
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(TzEditor)
 };

@@ -7,6 +7,9 @@ raises the version, renames "## Unreleased" to it, builds the downloads into the
 Discord post follow.
 
 ## Unreleased
+- Windows: the open window needs less CPU while knobs move, by automation or MIDI. It looks the same as before. <!-- no-announce -->
+- While you drag the window's corner the panel is only stretched, and drawn sharp again the moment you stop. <!-- no-announce -->
+- A knob that turns is drawn the quick way and in full the moment it rests; the pictures of the eras you are not looking at are made on one core instead of all. <!-- no-announce -->
 
 ## 1.4
 - Easier to read and to hit: the lettering on the pedal is about a third larger, all small controls (PREV, NEXT, SAVE, STUDIO, ERA, X) are bigger, the MORPH knob a little smaller.
