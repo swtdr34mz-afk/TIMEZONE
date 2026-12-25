@@ -1108,12 +1108,12 @@ TzEditor::TzEditor(TzProcessor &p) : AudioProcessorEditor(&p), proc(p), panel(p,
     firstOpen = s <= 0.0f;
     if (s <= 0.0f) {
         /* the first time: its own size (100 %), smaller only where the screen is too small for it (then 70 % of its
-           width, 80 % of its height). Never larger: on a 4K screen "as large as the screen allows" was huge, and a window
+           width, 74 % of its height). Never larger: on a 4K screen "as large as the screen allows" was huge, and a window
            that fills a 1920 x 1200 screen leaves no room for the DAW. */
         auto area = juce::Rectangle<int>(0, 0, 1920, 1080);
         if (auto *d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
             area = d->userArea;
-        s = juce::jmin(1.0f, (float)area.getWidth() * 0.7f / (float)tz_ui::Panel::W, (float)area.getHeight() * 0.8f / (float)tz_ui::Panel::H);
+        s = juce::jmin(1.0f, (float)area.getWidth() * 0.7f / (float)tz_ui::Panel::W, (float)area.getHeight() * 0.74f / (float)tz_ui::Panel::H);
     }
     s = juce::jlimit(0.3f, 1.5f, s);
     addAndMakeVisible(panel);
