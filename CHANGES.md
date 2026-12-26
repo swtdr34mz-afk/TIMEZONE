@@ -7,6 +7,8 @@ raises the version, renames "## Unreleased" to it, builds the downloads into the
 Discord post follow.
 
 ## Unreleased
+
+## 1.8
 - STERNSTAUB: the pearl knobs have black pointers now, easy to read.
 - Switching the ERA no longer hangs for seconds now and then (going back to an era traced its knobs again).
 
