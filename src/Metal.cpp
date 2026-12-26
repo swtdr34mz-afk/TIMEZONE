@@ -663,7 +663,8 @@ juce::Image footswitch(bool down, int variant, juce::Colour under, float sc, boo
 {
     return cached(fsKey(down, variant, under, sc), [=] { return traceFootswitch(sc, down, variant, under); }, onlyIfReady);
 }
-/* the knobs' records: the most recently used kept (each era's ten; about 15 MB an era at 2.5 px a unit) */
+/* the knobs' records: the most recently used kept (each era's ten; about 15 MB an era at 2.5 px a unit). All five eras'
+   fit (60): with 40 the first era's were thrown out, and switching back to it traced its knobs again - seconds */
 static std::map<juce::uint64, std::shared_ptr<KnobG>> *knobs = nullptr;
 static std::vector<juce::uint64> knobOrder;
 static std::shared_ptr<KnobG> knobRecord(float R, int variant, float wear, int style, juce::Colour tint, juce::Colour under, float sc, bool onlyIfReady)
@@ -685,7 +686,7 @@ static std::shared_ptr<KnobG> knobRecord(float R, int variant, float wear, int s
     (*knobs)[key] = g;
     knobOrder.erase(std::remove(knobOrder.begin(), knobOrder.end(), key), knobOrder.end());
     knobOrder.push_back(key);
-    while (knobOrder.size() > 40) { knobs->erase(knobOrder.front()); knobOrder.erase(knobOrder.begin()); }
+    while (knobOrder.size() > 60) { knobs->erase(knobOrder.front()); knobOrder.erase(knobOrder.begin()); }
     return g;
 }
 bool prepareKnob(float R, int variant, float wear, int style, juce::Colour tint, juce::Colour under, float sc)
