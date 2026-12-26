@@ -454,26 +454,32 @@ Mat knobMaterial(const KP &k, int id, V3 p, V3 pw)
     if (id == 3) m.base = mul3(m.base, 1.0f + 0.07f * juce::jlimit(-1.0f, 1.0f, -(pw.x + pw.y) / R));
     return m;
 }
-/* the record of the rays: 2 x 2 per pixel */
+/* the record of the rays: 2 x 2 per pixel. Only of the shape - how large, and which of three ways it is made (shapeOf) - so
+ * the fifty knobs share nine of them (fifty of their own were 600 MB, and six seconds an era) */
 struct KnobG {
-    KP k;
     int W = 0, H = 0;
     float x0 = 0, y0 = 0, sc = 1, ZT = 0;
     std::vector<float> t;                 /* (< 0: missed the knob) */
     std::vector<juce::int16> n;           /* the normal, x y z in 1/32000 */
     std::vector<juce::uint8> sh, oc, id;  /* the lamp's light (0 .. 1), the room's (occlusion) */
     std::vector<juce::uint8> panel;       /* per pixel: the knob's shadow on the panel, where the rays missed it */
-    std::mutex lock;
-    std::map<int, juce::Image> shaded;    /* (a few angles kept) */
-    std::map<int, juce::Image> quick;
+};
+inline int shapeOf(int style) { return style == ST_PLASTIC || style == ST_FROST ? 1 : style == ST_PEARL ? 2 : 0; }   /* (all that knobMap asks of the style) */
+/* one knob: its look, its shape (shared), its pictures at a few angles */
+struct KnobR {
+    KP k;
+    std::shared_ptr<const KnobG> g;
+    std::mutex lock;                      /* (the pictures; never held while one is made) */
+    std::map<int, juce::Image> shaded, quick;
     std::vector<int> order;
+    juce::Image any;                      /* (the last one made, whatever its angle; at first a quick one) */
 };
 const V3 RD = norm3({0.0f, -0.5f, -1.0f}), LDIR = norm3({-0.4f, -0.5f, 1.25f});
 
 std::shared_ptr<KnobG> buildKnob(const KP &k, float sc)
 {
     auto g = std::make_shared<KnobG>();
-    g->k = k; g->sc = sc;
+    g->sc = sc;
     g->x0 = -k.R - 14.0f; g->y0 = -k.R - k.Hk * 0.5f - 6.0f;
     const float WU = 2.0f * k.R + 34.0f, HU = 2.0f * k.R + k.Hk * 0.5f + 26.0f;
     g->W = juce::jmax(4, (int)std::ceil(WU * sc)); g->H = juce::jmax(4, (int)std::ceil(HU * sc));
@@ -545,9 +551,8 @@ std::shared_ptr<KnobG> buildKnob(const KP &k, float sc)
 }
 
 /* the knob turned by deg (clockwise, as the pointer): the light worked out again on the turned surface */
-juce::Image shadeKnob(const KnobG &g, float deg, bool quick = false)
+juce::Image shadeKnob(const KP &k, const KnobG &g, float deg, bool quick = false)
 {
-    const KP &k = g.k;
     TgScene s;
     s.panel = k.under;
     const float a = deg * 0.0174532925f, ca = std::cos(a), sa = std::sin(a);
@@ -617,7 +622,7 @@ juce::Image shadeKnob(const KnobG &g, float deg, bool quick = false)
                 px[(size_t)y * (size_t)OW + (size_t)x] = juce::PixelARGB(c8(al), c8(rC * al), c8(gC * al), c8(bC * al));
             }
     };
-    int nt = quick ? 1 : threads();
+    int nt = quick && tz_metal::maxThreads == 0 ? 1 : threads();     /* (being turned, on the window's thread: no threads for so little) */
     std::vector<std::thread> pool;
     for (int i = 1; i < nt; i++) pool.emplace_back(rows, OH * i / nt, OH * (i + 1) / nt);
     rows(0, OH / nt);
@@ -632,26 +637,7 @@ juce::Image shadeKnob(const KnobG &g, float deg, bool quick = false)
 
 /* ------------------------------------------------------------------------------------- the cache --- */
 static std::mutex cacheLock;
-static std::map<juce::uint64, juce::Image> *cache = nullptr;
-static juce::Image cached(juce::uint64 key, const std::function<juce::Image()> &make, bool onlyIfReady)
-{
-    {
-        std::lock_guard<std::mutex> l(cacheLock);
-        if (cache == nullptr) cache = new std::map<juce::uint64, juce::Image>();
-        if (auto it = cache->find(key); it != cache->end()) return it->second;
-    }
-    if (onlyIfReady) return {};
-    auto img = make();
-    std::lock_guard<std::mutex> l(cacheLock);
-    if (cache == nullptr) cache = new std::map<juce::uint64, juce::Image>();
-    (*cache)[key] = img;
-    return img;
-}
 static juce::uint64 colKey(juce::Colour c) { return (juce::uint64)(c.getARGB() & 0xffffffu); }
-static juce::uint64 fsKey(bool down, int variant, juce::Colour under, float sc)
-{
-    return 3ull << 60 | (juce::uint64)(down ? 1 : 0) << 56 | (juce::uint64)(variant & 0xff) << 48 | colKey(under) << 16 | (juce::uint64)(sc * 8.0f);
-}
 static juce::uint64 knKey(float R, int variant, float wear, int style, juce::Colour tint, juce::Colour under, float sc)
 {
     juce::uint64 h = 1469598103934665603ull;
@@ -659,70 +645,96 @@ static juce::uint64 knKey(float R, int variant, float wear, int style, juce::Col
         h = (h ^ v) * 1099511628211ull;
     return 4ull << 60 | (h & 0x0fffffffffffffffull);
 }
-juce::Image footswitch(bool down, int variant, juce::Colour under, float sc, bool onlyIfReady)
+juce::Image footswitch(bool down, int variant, juce::Colour under, float sc)
 {
-    return cached(fsKey(down, variant, under, sc), [=] { return traceFootswitch(sc, down, variant, under); }, onlyIfReady);
+    return traceFootswitch(sc, down, variant, under);
 }
-/* the knobs' records: the most recently used kept (each era's ten; about 15 MB an era at 2.5 px a unit). All five eras'
-   fit (60): with 40 the first era's were thrown out, and switching back to it traced its knobs again - seconds */
-static std::map<juce::uint64, std::shared_ptr<KnobG>> *knobs = nullptr;
-static std::vector<juce::uint64> knobOrder;
-static std::shared_ptr<KnobG> knobRecord(float R, int variant, float wear, int style, juce::Colour tint, juce::Colour under, float sc, bool onlyIfReady)
+/* the shapes (nine: three sizes, three ways of making them) and the knobs that have them; both until the last window closes */
+static std::map<juce::uint64, std::shared_ptr<const KnobG>> *shapes = nullptr;
+static std::map<juce::uint64, std::shared_ptr<KnobR>> *knobs = nullptr;
+static std::shared_ptr<KnobR> knobRecord(float R, int variant, float wear, int style, juce::Colour tint, juce::Colour under, float sc, bool onlyIfReady)
 {
     const juce::uint64 key = knKey(R, variant, wear, style, tint, under, sc);
+    const juce::uint64 shape = (juce::uint64)(R * 8.0f) << 16 | (juce::uint64)(sc * 8.0f) << 4 | (juce::uint64)shapeOf(style);
+    std::shared_ptr<const KnobG> g;
     {
         std::lock_guard<std::mutex> l(cacheLock);
-        if (knobs == nullptr) knobs = new std::map<juce::uint64, std::shared_ptr<KnobG>>();
-        if (auto it = knobs->find(key); it != knobs->end()) {
-            knobOrder.erase(std::remove(knobOrder.begin(), knobOrder.end(), key), knobOrder.end());
-            knobOrder.push_back(key);
-            return it->second;
-        }
+        if (knobs == nullptr) knobs = new std::map<juce::uint64, std::shared_ptr<KnobR>>();
+        if (shapes == nullptr) shapes = new std::map<juce::uint64, std::shared_ptr<const KnobG>>();
+        if (auto it = knobs->find(key); it != knobs->end()) return it->second;
+        if (auto it = shapes->find(shape); it != shapes->end()) g = it->second;
     }
-    if (onlyIfReady) return {};
-    auto g = buildKnob(knobParams(R, variant, wear, style, tint, under), sc);
+    if (g == nullptr && onlyIfReady) return {};
+    auto r = std::make_shared<KnobR>();
+    r->k = knobParams(R, variant, wear, style, tint, under);
+    if (g == nullptr) g = buildKnob(r->k, sc);
+    r->g = g;
     std::lock_guard<std::mutex> l(cacheLock);
-    if (knobs == nullptr) knobs = new std::map<juce::uint64, std::shared_ptr<KnobG>>();
-    (*knobs)[key] = g;
-    knobOrder.erase(std::remove(knobOrder.begin(), knobOrder.end(), key), knobOrder.end());
-    knobOrder.push_back(key);
-    while (knobOrder.size() > 60) { knobs->erase(knobOrder.front()); knobOrder.erase(knobOrder.begin()); }
-    return g;
+    if (knobs == nullptr) knobs = new std::map<juce::uint64, std::shared_ptr<KnobR>>();
+    if (shapes == nullptr) shapes = new std::map<juce::uint64, std::shared_ptr<const KnobG>>();
+    (*shapes)[shape] = g;
+    return knobs->emplace(key, r).first->second;
 }
-bool prepareKnob(float R, int variant, float wear, int style, juce::Colour tint, juce::Colour under, float sc)
+static int half(float deg) { return (int)std::lround(deg * 2.0f); }     /* (the pictures: every half a degree) */
+juce::Image knobReady(float R, int variant, float wear, int style, juce::Colour tint, juce::Colour under, float sc, float deg)
 {
-    auto g = knobRecord(R, variant, wear, style, tint, under, sc, false);
-    if (g == nullptr) return false;
-    std::lock_guard<std::mutex> l(g->lock);
-    if (g->shaded.empty()) g->shaded[0] = shadeKnob(*g, 0.0f);       /* (its first picture ready, too) */
-    return true;
+    auto r = knobRecord(R, variant, wear, style, tint, under, sc, true);
+    if (r == nullptr) return {};
+    std::lock_guard<std::mutex> l(r->lock);
+    auto it = r->shaded.find(half(deg));
+    if (it == r->shaded.end()) return {};
+    r->quick.clear();
+    return it->second;
 }
-juce::Image knob(float R, int variant, float wear, int style, juce::Colour tint, juce::Colour under, float sc, float deg, bool onlyIfReady, bool moving)
+juce::Image knobQuick(float R, int variant, float wear, int style, juce::Colour tint, juce::Colour under, float sc, float deg)
 {
-    auto g = knobRecord(R, variant, wear, style, tint, under, sc, onlyIfReady);
-    if (g == nullptr) return {};
-    const int q = (int)std::lround(deg * 2.0f);          /* (half a degree) */
-    std::lock_guard<std::mutex> l(g->lock);
-    if (moving) {                                        /* (every two degrees, kept until it rests: a sweep comes by again) */
-        auto &im = g->quick[(int)std::lround(deg * 0.5f)];
-        if (!im.isValid()) im = shadeKnob(*g, std::round(deg * 0.5f) * 2.0f, true);
-        return im;
+    auto r = knobRecord(R, variant, wear, style, tint, under, sc, true);
+    if (r == nullptr) return {};
+    const int q = (int)std::lround(deg * 0.5f);          /* (every two degrees, kept until it rests: a sweep comes by again) */
+    {
+        std::lock_guard<std::mutex> l(r->lock);
+        if (auto it = r->quick.find(q); it != r->quick.end()) return it->second;
     }
-    g->quick.clear();
-    if (auto it = g->shaded.find(q); it != g->shaded.end()) return it->second;
-    auto img = shadeKnob(*g, (float)q * 0.5f);
-    g->shaded[q] = img;
-    g->order.push_back(q);
-    while (g->order.size() > 6) { if (g->order.front() != 0) g->shaded.erase(g->order.front()); g->order.erase(g->order.begin()); }
+    auto img = shadeKnob(r->k, *r->g, (float)q * 2.0f, true);
+    std::lock_guard<std::mutex> l(r->lock);
+    return r->quick[q] = img;
+}
+juce::Image knobAny(float R, int variant, float wear, int style, juce::Colour tint, juce::Colour under, float sc)
+{
+    auto r = knobRecord(R, variant, wear, style, tint, under, sc, true);
+    if (r == nullptr) return {};
+    std::lock_guard<std::mutex> l(r->lock);
+    return r->any;
+}
+void knobSoon(float R, int variant, float wear, int style, juce::Colour tint, juce::Colour under, float sc, float deg)
+{
+    auto r = knobRecord(R, variant, wear, style, tint, under, sc, false);
+    { std::lock_guard<std::mutex> l(r->lock); if (r->any.isValid()) return; }
+    auto img = shadeKnob(r->k, *r->g, deg, true);
+    std::lock_guard<std::mutex> l(r->lock);
+    if (!r->any.isValid()) r->any = img;
+}
+juce::Image knob(float R, int variant, float wear, int style, juce::Colour tint, juce::Colour under, float sc, float deg)
+{
+    auto r = knobRecord(R, variant, wear, style, tint, under, sc, false);
+    const int q = half(deg);
+    {
+        std::lock_guard<std::mutex> l(r->lock);
+        if (auto it = r->shaded.find(q); it != r->shaded.end()) return it->second;
+    }
+    auto img = shadeKnob(r->k, *r->g, (float)q * 0.5f);
+    std::lock_guard<std::mutex> l(r->lock);
+    r->any = img;
+    if (r->shaded.emplace(q, img).second) r->order.push_back(q);
+    while (r->order.size() > 4) { r->shaded.erase(r->order.front()); r->order.erase(r->order.begin()); }
     return img;
 }
 void release()
 {
     std::lock_guard<std::mutex> l(cacheLock);
-    delete cache;
-    cache = nullptr;
     delete knobs;
     knobs = nullptr;
-    knobOrder.clear();
+    delete shapes;
+    shapes = nullptr;
 }
 } // namespace tz_metal

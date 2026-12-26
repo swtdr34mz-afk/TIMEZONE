@@ -16,6 +16,8 @@
 #include "SwtdKofi.h"   /* (a copy of swtd-common's) */
 #include "SectionZoom.h"
 #include "Layout.h"
+#include <condition_variable>
+#include <map>
 #include <mutex>
 #include <thread>
 #include "SwtdPicture.h"
@@ -31,24 +33,36 @@ struct Fonts {
     juce::Font code(float h) const;
 };
 
-/* the five pictures, decoded for all the windows together: the one wanted first, the others after it on a thread of
-   their own (ended, and the pictures freed, with the last window) */
+/* what takes long, made on a thread of its own for all the windows together (ended, and all of it freed, with the last
+   window): the five panels decoded, their footswitches, the knobs' shapes and pictures, the panels at a window's size.
+   The window's thread only draws what is there: an ERA switch never waits in a paint. */
 class Art
 {
 public:
+    /* one thing to make. PANEL: an era's picture and footswitches; SIZED: its picture at w x h; SOON: a quick picture of its
+       knob i, if it has none; KNOB: the knob at deg */
+    struct Item { enum Kind { PANEL, SIZED, SOON, KNOB } kind; int era = 0, i = 0; float deg = 0; int w = 0, h = 0; };
     Art();
     ~Art();
-    juce::Image get(int era);      /* (null while it is still being decoded) */
-    void want(int era);            /* this one next */
+    juce::Image get(int era);                  /* (each null while it is not there yet) */
+    juce::Image foot(int era, int i, bool down);
+    juce::Image sized(int era, int w, int h);
     bool ready(int era);
-    bool partsReady(int era);      /* its knobs and footswitches traced (src/Metal.cpp) */
-    void stop();                   /* (the thread ended: with the last window) */
+    void want(const void *window, std::vector<Item> items);    /* the window needs these now (instead of what it wanted before) */
+    void later(const void *window, std::vector<Item> items);   /* and these when nobody waits: on one core */
+    bool busy(const void *window);             /* some of what it wants now is still being made */
+    void forget(const void *window);
+    void make(const Item &item);               /* (on the caller's thread: the tests, the pictures) */
+    void stop();                               /* (the thread ended: with the last window) */
 private:
+    struct Todo { std::vector<Item> now, later; bool making = false; };
     void run();
     std::mutex lock;
-    juce::Image img[tz_layout::ERAS];
-    bool parts[tz_layout::ERAS] = {};
-    int next = -1;
+    std::condition_variable wake;
+    std::map<const void *, Todo> todo;
+    juce::Image img[tz_layout::ERAS], feet[tz_layout::ERAS][6];
+    struct Sized { int era, w, h; juce::Image img; };
+    std::vector<Sized> size;                   /* (the last few, the newest at the end) */
     std::atomic<bool> quit{ false };
     std::thread worker;
 };
@@ -97,9 +111,14 @@ public:
     void mouseDoubleClick(const juce::MouseEvent &) override;
     void mouseWheelMove(const juce::MouseEvent &, const juce::MouseWheelDetails &) override;
     bool turned();                           /* to be painted again? */
+    bool isTurning() const { return turning; }
+    void settle() { changed(); turning = false; }   /* (it jumped - a preset, an era: no quick pictures on the way) */
+    float degrees(float v) const { return -135.0f + 270.0f * v / std::max(0.001f, hi()); }
+    float hold = -1.0f;                      /* where the old era's knob stays while the new one comes in (-1: at the value) */
     const int index;
 private:
     bool turning = false;                    /* being turned: the quick picture */
+    juce::Image last[tz_layout::ERAS];       /* (shown until the one for a new angle is made) */
     juce::uint32 turnedAt = 0;
     void paintEra(juce::Graphics &g, int era, float alpha, float norm);
     Panel &panel;
@@ -209,6 +228,11 @@ private:
     void paintPicture(juce::Graphics &g, float density);
     void paintLeds(juce::Graphics &g);
     juce::Image &cached(int era, int w, int h);
+    void needs();                                   /* what the shown era needs, asked for (and the others', later) */
+    std::vector<Art::Item> itemsFor(int e) const;
+    float degreesIn(int e, int knob) const;          /* (each era has its own X) */
+    void repaintAll();
+    bool enough(int e);                             /* the era can be shown (its knobs perhaps not yet at their angles) */
 
     std::vector<std::unique_ptr<juce::Component>> owned;
     EraSwitch eraSwitch;
@@ -217,7 +241,11 @@ private:
     struct Cache { juce::Image img; int era = -1; };
     Cache cache[2];
     juce::uint32 movedAt = 0, fadeStart = 0;
-    bool partsShown = false;
+    int wantW = 0, wantH = 0;                       /* (the panel's picture as the last paint wanted it) */
+    std::vector<int> asked;                         /* (what has been asked for: the era, the size, the knobs' angles) */
+    std::vector<int> asking() const;
+    juce::uint32 askedAt = 0;
+    bool waiting = false, othersAsked = false;
     float ledLevel[5] = {};
     int lastTouched = -1;
     juce::uint32 touchedAt = 0, messageAt = 0;

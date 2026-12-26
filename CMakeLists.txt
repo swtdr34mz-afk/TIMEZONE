@@ -70,6 +70,7 @@ juce_add_plugin(Timezone
     BLUETOOTH_PERMISSION_TEXT "TIMEZONE uses Bluetooth to connect Bluetooth MIDI keyboards and controllers.")
 
 # the panel's five looks (made by tools/art/tz_art.py), the fonts
+file(GLOB TZ_FEET CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/art/feet/*.png)   # (made by tools/render/feet.cpp)
 juce_add_binary_data(TZData SOURCES
     fonts/SpaceGrotesk-Medium.ttf
     fonts/SpaceGrotesk-Bold.ttf
@@ -78,7 +79,8 @@ juce_add_binary_data(TZData SOURCES
     art/neon.jpg
     art/konfetti.jpg
     art/chrom.jpg
-    art/sternstaub.jpg)
+    art/sternstaub.jpg
+    ${TZ_FEET})
 
 target_sources(Timezone PRIVATE
     src/PluginProcessor.cpp

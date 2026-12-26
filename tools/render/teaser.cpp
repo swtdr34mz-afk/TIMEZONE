@@ -244,7 +244,6 @@ int main(int argc, char **argv)
     auto &panel = ed.getPanel();
     panel.setTransform({});
     panel.setEraNow(ERA_KLAR);
-    for (int e = 0; e < 5; e++) while (!panel.art.ready(e) || !panel.art.partsReady(e)) juce::Thread::sleep(5);
 
     Synth syn;
     auto notes = score();
