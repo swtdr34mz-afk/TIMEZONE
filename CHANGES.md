@@ -7,6 +7,8 @@ raises the version, renames "## Unreleased" to it, builds the downloads into the
 Discord post follow.
 
 ## Unreleased
+- STERNSTAUB: the pearl knobs have black pointers now, easy to read.
+- Switching the ERA no longer hangs for seconds now and then (going back to an era traced its knobs again).
 
 ## 1.7
 - The window opens a little smaller the first time, so it leaves room for the DAW. The size you set yourself stays. <!-- no-announce -->

@@ -329,11 +329,11 @@ static void pointer(juce::Graphics &g, const L::KnobCap &c, float norm, P2 off, 
         stroke(face * 0.2f, face * 0.96f, w * 1.1f, Colour(0x30ffffff));
         stroke(face * 0.2f, face * 0.96f, w * 0.8f, Colour(0xe01b2c6e));
         break;
-    default: {           /* a silver inlay in the pearl */
+    default: {           /* a black enamel inlay in the pearl (silver on it could not be read) */
         const float inner = c.rc - c.e - c.r * 0.06f;
-        stroke(inner * 0.32f, inner * 0.9f, 4.4f, Colour(0x70302838));
-        stroke(inner * 0.32f, inner * 0.9f, 2.3f, Colour(0xffd6d4de));
-        stroke(inner * 0.34f, inner * 0.88f, 0.8f, Colour(0xccffffff), lit * 0.6f);
+        stroke(inner * 0.32f, inner * 0.9f, 4.6f, Colour(0x50ffffff), -lit * 0.5f);
+        stroke(inner * 0.32f, inner * 0.9f, 3.0f, Colour(0xff15111a));
+        stroke(inner * 0.36f, inner * 0.86f, 0.7f, Colour(0x70ffffff), lit * 0.7f);
         break;
     }
     }
