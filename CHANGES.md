@@ -7,6 +7,8 @@ raises the version, renames "## Unreleased" to it, builds the downloads into the
 Discord post follow.
 
 ## Unreleased
+
+## 1.9
 - Switching the ERA no longer makes the window stutter: everything that takes long is made in the background, the window only draws.
 - The first switch after opening the window is much quicker, and TIMEZONE needs about half the memory.
 
