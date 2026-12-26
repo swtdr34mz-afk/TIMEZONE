@@ -97,6 +97,7 @@ juce::Image resize(const juce::Image &src, int w, int h)
         }
     };
     int n = juce::jlimit(1, 16, (int)std::thread::hardware_concurrency());
+    if (tz_metal::maxThreads > 0) n = juce::jmin(n, tz_metal::maxThreads);
     std::vector<std::thread> th;
     for (int i = 1; i < n; i++) th.emplace_back(band, h * i / n, h * (i + 1) / n);
     band(0, h / n);
@@ -173,79 +174,106 @@ inline float wear(int e, int i)
     static const float W[5] = { 0.45f, 0.25f, 0.3f, 0.15f, 0.2f };
     return juce::jlimit(0.0f, 1.0f, W[e] + 0.25f * (float)((i * 37 + e * 11) % 7) / 6.0f - 0.1f);
 }
-/* the knob turned to its value (the traced shape lit again at that angle: knurl, scratches, pattern all turn) */
-inline juce::Image knob(int e, int i, float deg, bool onlyIfReady, bool moving)
-{
-    return tz_metal::knob(radius(i), e * 16 + i, wear(e, i), tz_layout::KNOB[e][i].style, tint(e, i), under(e), SC, deg, onlyIfReady, moving);
-}
-inline void prepareKnob(int e, int i)
-{
-    tz_metal::prepareKnob(radius(i), e * 16 + i, wear(e, i), tz_layout::KNOB[e][i].style, tint(e, i), under(e), SC);
-}
-inline juce::Image foot(int e, int i, bool down, bool onlyIfReady)
-{
-    return tz_metal::footswitch(down, 1 + i * 2, under(e), SC * FS_K, onlyIfReady);
-}
-/* all of one era's (on the art's thread); false: stopped */
-inline bool traceAll(int e, const std::atomic<bool> &quit, const std::function<bool()> &leave)
-{
-    for (int i = 0; i < tz_layout::KNOBS; i++) { if (quit || leave()) return false; prepareKnob(e, i); }
-    for (int i = 0; i < 3; i++)
-        for (int d = 0; d < 2; d++) { if (quit || leave()) return false; foot(e, i, d == 1, false); }
-    return true;
-}
+/* the knob turned to its value (the traced shape lit again at that angle: knurl, scratches, pattern all turn): made (takes
+   its time), as made already, and the quick one while it is being turned */
+#define TZ_KNOB_LOOK radius(i), e * 16 + i, wear(e, i), tz_layout::KNOB[e][i].style, tint(e, i), under(e), SC
+inline juce::Image knob(int e, int i, float deg) { return tz_metal::knob(TZ_KNOB_LOOK, deg); }
+inline juce::Image knobReady(int e, int i, float deg) { return tz_metal::knobReady(TZ_KNOB_LOOK, deg); }
+inline juce::Image knobQuick(int e, int i, float deg) { return tz_metal::knobQuick(TZ_KNOB_LOOK, deg); }
+inline juce::Image knobAny(int e, int i) { return tz_metal::knobAny(TZ_KNOB_LOOK); }
+inline void knobSoon(int e, int i, float deg) { tz_metal::knobSoon(TZ_KNOB_LOOK, deg); }
+#undef TZ_KNOB_LOOK
 } // namespace parts
 
 Art::Art() { worker = std::thread([this] { run(); }); }
 Art::~Art() { stop(); }
 void Art::stop()
 {
-    quit = true;
+    { std::lock_guard<std::mutex> l(lock); quit = true; }
+    wake.notify_all();
     if (worker.joinable()) worker.join();
 }
-void Art::want(int era) { std::lock_guard<std::mutex> l(lock); next = era; }
-bool Art::ready(int era) { std::lock_guard<std::mutex> l(lock); return img[era].isValid(); }
-bool Art::partsReady(int era) { std::lock_guard<std::mutex> l(lock); return parts[era]; }
-juce::Image Art::get(int era)
+void Art::want(const void *window, std::vector<Item> items)
 {
-    {
-        std::lock_guard<std::mutex> l(lock);
-        if (img[era].isValid()) return img[era];
-    }
+    { std::lock_guard<std::mutex> l(lock); auto &t = todo[window]; t.now = std::move(items); t.later.clear(); }
+    wake.notify_all();
+}
+void Art::later(const void *window, std::vector<Item> items)
+{
+    { std::lock_guard<std::mutex> l(lock); todo[window].later = std::move(items); }
+    wake.notify_all();
+}
+bool Art::busy(const void *window)
+{
+    std::lock_guard<std::mutex> l(lock);
+    auto it = todo.find(window);
+    return it != todo.end() && (it->second.making || !it->second.now.empty());
+}
+void Art::forget(const void *window) { std::lock_guard<std::mutex> l(lock); todo.erase(window); }
+bool Art::ready(int era) { return get(era).isValid(); }
+juce::Image Art::get(int era) { std::lock_guard<std::mutex> l(lock); return img[era]; }
+juce::Image Art::foot(int era, int i, bool down) { std::lock_guard<std::mutex> l(lock); return feet[era][i * 2 + (down ? 1 : 0)]; }
+juce::Image Art::sized(int era, int w, int h)
+{
+    std::lock_guard<std::mutex> l(lock);
+    for (auto &s : size) if (s.era == era && s.w == w && s.h == h) return s.img;
     return {};
+}
+void Art::make(const Item &item)
+{
+    const int e = item.era;
+    if (item.kind == Item::KNOB) { parts::knob(e, item.i, item.deg); return; }
+    if (item.kind == Item::SOON) { parts::knobSoon(e, item.i, item.deg); return; }
+    if (!ready(e)) {
+        int bytes = 0;
+        const void *data = artData(e, bytes);
+        auto decoded = swtd::soft(juce::ImageFileFormat::loadFrom(data, (size_t)bytes));
+        if (!decoded.isValid()) decoded = swtd::picture(juce::Image::RGB, 64, 40, true);
+        juce::Image f[6];
+        for (int k = 0; k < 6; k++) {
+            const auto name = "foot_" + juce::String(e) + juce::String(k / 2) + juce::String(k % 2) + "_png";
+            if (const char *png = BinaryData::getNamedResource(name.toRawUTF8(), bytes)) f[k] = swtd::soft(juce::ImageFileFormat::loadFrom(png, (size_t)bytes));
+        }
+        std::lock_guard<std::mutex> l(lock);
+        for (int k = 0; k < 6; k++) feet[e][k] = f[k];
+        img[e] = decoded;
+    }
+    if (item.kind == Item::SIZED && item.w > 0 && item.h > 0 && !sized(e, item.w, item.h).isValid()) {
+        auto made = resize(get(e), item.w, item.h);
+        std::lock_guard<std::mutex> l(lock);
+        size.push_back({ e, item.w, item.h, made });
+        if (size.size() > 6) size.erase(size.begin());
+    }
 }
 void Art::run()
 {
-    /* the era wanted first - its picture, then its parts - then the others' pictures, then their parts */
+    const int cores = juce::jlimit(1, 16, (int)std::thread::hardware_concurrency());
+    std::unique_lock<std::mutex> l(lock);
     while (!quit) {
-        int e = -1;
-        bool trace = false, seen = false;
-        {
-            std::lock_guard<std::mutex> l(lock);
-            if (next >= 0 && !img[next].isValid()) e = next;
-            else if (next >= 0 && !parts[next]) e = next, trace = seen = true;
-            for (int k = 0; k < L::ERAS && e < 0; k++)
-                if (!img[k].isValid()) e = k;
-            for (int k = 0; k < L::ERAS && e < 0; k++)
-                if (!parts[k]) e = k, trace = true;
-        }
-        if (e < 0) return;
-        if (trace) {
-            tz_metal::maxThreads = seen ? 0 : 1;      /* (an era nobody looks at yet: on one core, there is time) */
-            if (!parts::traceAll(e, quit, [this, e, seen] { std::lock_guard<std::mutex> l(lock); return !seen && next != e && next >= 0 && !parts[next]; })) {
-                if (quit) return;
-                continue;                             /* (another era was chosen meanwhile: that one first) */
+        const void *window = nullptr;
+        Item item{ Item::PANEL };
+        bool now = false;
+        for (auto &t : todo)
+            if (!t.second.now.empty()) {
+                window = t.first; now = true;
+                item = t.second.now.front(); t.second.now.erase(t.second.now.begin());
+                t.second.making = true;
+                break;
             }
-            std::lock_guard<std::mutex> l(lock);
-            parts[e] = true;
-            continue;
-        }
-        int size = 0;
-        const void *data = artData(e, size);
-        auto decoded = swtd::soft(juce::ImageFileFormat::loadFrom(data, (size_t)size));
-        if (!decoded.isValid()) decoded = swtd::picture(juce::Image::RGB, 64, 40, true);
-        std::lock_guard<std::mutex> l(lock);
-        img[e] = decoded;
+        if (window == nullptr)
+            for (auto &t : todo)
+                if (!t.second.later.empty()) {
+                    window = t.first;
+                    item = t.second.later.front(); t.second.later.erase(t.second.later.begin());
+                    break;
+                }
+        if (window == nullptr) { wake.wait(l); continue; }
+        l.unlock();
+        tz_metal::maxThreads = now ? juce::jmax(1, cores - 1) : 1;      /* (a core is left to the window and the sound) */
+        make(item);
+        l.lock();
+        if (now)
+            if (auto it = todo.find(window); it != todo.end()) it->second.making = false;
     }
 }
 
@@ -341,8 +369,9 @@ static void pointer(juce::Graphics &g, const L::KnobCap &c, float norm, P2 off, 
 
 void Knob::paint(juce::Graphics &g)
 {
-    float norm = value() / std::max(0.001f, hi());
-    if (panel.fade < 1.0f) paintEra(g, panel.fromEra, 1.0f, norm);
+    const float norm = value() / std::max(0.001f, hi());
+    if (panel.fade < 1.0f) paintEra(g, panel.fromEra, 1.0f, hold >= 0.0f ? hold : norm);
+    else hold = norm;
     paintEra(g, panel.era, panel.fade, norm);
 }
 /* whether it is to be painted again: it moved (the quick picture), or came to rest (the full one) */
@@ -359,8 +388,14 @@ void Knob::paintEra(juce::Graphics &g, int e, float alpha, float norm)
 {
     if (alpha < 0.01f) return;
     const float deg = -135.0f + 270.0f * norm;
-    auto img = parts::knob(e, index, deg, !panel.art.partsReady(e), turning);
-    if (!img.isValid()) return;                      /* (still being traced: a moment after the window opens) */
+    juce::Image img;
+    if (Panel::clock && !turning) img = parts::knob(e, index, deg);      /* (the tests, the pictures: as it will be) */
+    else if (turning) img = parts::knobQuick(e, index, deg);
+    else img = parts::knobReady(e, index, deg);
+    if (!img.isValid()) img = last[e];               /* (the new angle's is being made: a round thing, it hardly shows) */
+    if (!img.isValid()) img = parts::knobAny(e, index);
+    if (!img.isValid()) return;                      /* (a moment after the window opens) */
+    last[e] = img;
     g.setOpacity(alpha);
     g.drawImage(img, getLocalBounds().toFloat(), juce::RectanglePlacement::stretchToFit);
     g.setOpacity(1.0f);
@@ -377,6 +412,7 @@ void Knob::mouseDrag(const juce::MouseEvent &e)
     if (menuClick || e.mods.isPopupMenu()) return;
     float range = hi();
     float sens = e.mods.isShiftDown() ? 900.0f : 220.0f;
+    if (panel.fade < 1.0f) { hold = -1.0f; repaint(); }
     setValue(startV - (float)e.getDistanceFromDragStartY() / sens * range);
 }
 void Knob::mouseUp(const juce::MouseEvent &) { if (!menuClick) end(); menuClick = false; }
@@ -406,7 +442,7 @@ void FootSwitch::paint(juce::Graphics &g)
 {
     auto draw = [&](int e, float alpha) {
         if (alpha < 0.01f) return;
-        auto img = parts::foot(e, index, down, true);
+        auto img = panel.art.foot(e, index, down);
         if (!img.isValid()) return;
         g.setOpacity(alpha);
         g.drawImage(img, parts::footBox(index) - getPosition().toFloat(), juce::RectanglePlacement::stretchToFit);
@@ -619,7 +655,6 @@ Panel::Panel(TzProcessor &p, Art &a) : proc(p), art(a), display(*this), eraSwitc
     setSize(W, H);
     setOpaque(true);
     era = fromEra = (int)std::lround(proc.value(P_ERA));
-    art.want(era);
     for (int i = 0; i < L::KNOBS; i++) {
         auto k = std::make_unique<Knob>(*this, i, KNOB_PARAM[i]);
         knobs.push_back(k.get());
@@ -655,17 +690,73 @@ Panel::Panel(TzProcessor &p, Art &a) : proc(p), art(a), display(*this), eraSwitc
     startTimerHz(30);
 }
 
-Panel::~Panel() { stopTimer(); }
+Panel::~Panel() { stopTimer(); art.forget(this); }
 
 void Panel::setEraNow(int e)
 {
     era = fromEra = juce::jlimit(0, L::ERAS - 1, e);
     fade = 1.0f;
-    art.want(era);
-    while (!art.ready(era) || !art.partsReady(era)) juce::Thread::sleep(5);
+    for (auto &item : itemsFor(era)) art.make(item);
+    for (auto *k : knobs) k->settle();
+    repaintAll();
+}
+void Panel::repaintAll()
+{
+    repaint();
     for (auto *k : knobs) k->repaint();
     for (auto *f : feet) f->repaint();
-    repaint();
+    display.repaint();
+}
+
+float Panel::degreesIn(int e, int i) const
+{
+    auto *k = knobs[(size_t)i];
+    return k->degrees(e != era && KNOB_PARAM[i] == P_X ? proc.eraX[(size_t)e].load() : k->value());
+}
+std::vector<Art::Item> Panel::itemsFor(int e) const
+{
+    std::vector<Art::Item> v;
+    v.push_back({ Art::Item::PANEL, e });
+    if (wantW > 0) v.push_back({ Art::Item::SIZED, e, 0, 0.0f, wantW, wantH });
+    if (!clock) for (int i = 0; i < L::KNOBS; i++) v.push_back({ Art::Item::SOON, e, i, degreesIn(e, i) });
+    for (int i = 0; i < L::KNOBS; i++) v.push_back({ Art::Item::KNOB, e, i, degreesIn(e, i) });
+    return v;
+}
+bool Panel::enough(int e)
+{
+    if (!art.ready(e) || (wantW > 0 && !art.sized(e, wantW, wantH).isValid())) return false;
+    for (int i = 0; i < L::KNOBS; i++) if (!parts::knobAny(e, i).isValid()) return false;
+    return true;
+}
+std::vector<int> Panel::asking() const
+{
+    std::vector<int> v{ era, wantW, wantH };
+    for (int i = 0; i < L::KNOBS; i++) v.push_back((int)std::lround(degreesIn(era, i) * 2.0f));
+    return v;
+}
+/* the era shown (or on its way), at this size, with the knobs where they are: asked for when that changed and rests. Then,
+   nobody waiting, the other eras too, so a switch finds them there */
+void Panel::needs()
+{
+    const bool anotherEra = asked.empty() || asked[0] != era;
+    bool rests = true;
+    for (auto *k : knobs) if (k->isTurning()) rests = false;
+    if (anotherEra || (rests && fade >= 1.0f)) {
+        auto a = asking();
+        if (a != asked) {
+            asked = a;
+            othersAsked = false;
+            if (clock) { for (auto &item : itemsFor(era)) art.make(item); repaintAll(); }
+            else { art.want(this, itemsFor(era)); waiting = true; }
+        }
+    }
+    if (waiting && !art.busy(this)) { waiting = false; askedAt = now(); repaintAll(); }
+    if (!waiting && !othersAsked && !clock && fade >= 1.0f && rests && wantW > 0 && now() - askedAt > 700) {
+        othersAsked = true;
+        std::vector<Art::Item> v;
+        for (int k = 1; k < L::ERAS; k++) for (auto &item : itemsFor((era + k) % L::ERAS)) v.push_back(item);
+        art.later(this, v);
+    }
 }
 
 void Panel::moved() { movedAt = now(); }
@@ -695,12 +786,14 @@ juce::Image &Panel::cached(int e, int w, int h)
     const bool moving = sharp.moving || now() - movedAt < 250;
     if (slot->era == e && slot->img.isValid() && (moving || (slot->img.getWidth() == w && slot->img.getHeight() == h)))
         return slot->img;
-    auto full = art.get(e);
-    if (!full.isValid()) {
+    if (slot->era != e && !waiting && art.ready(e)) art.make({ Art::Item::SIZED, e, 0, 0.0f, w, h });   /* (nothing to show meanwhile) */
+    if (clock) art.make({ Art::Item::SIZED, e, 0, 0.0f, w, h });
+    auto made = art.sized(e, w, h);
+    if (!made.isValid()) {                               /* (on its way: the one it has, stretched) */
         static juce::Image none;
         return slot->era == e ? slot->img : none;
     }
-    slot->img = resize(full, w, h);
+    slot->img = made;
     slot->era = e;
     return slot->img;
 }
@@ -724,6 +817,7 @@ void Panel::paint(juce::Graphics &g)
     const float want = sharp.full(density);
     const int pw = juce::jmax(16, (int)std::lround((float)W * want)), ph = juce::jmax(10, (int)std::lround((float)H * want));
     const juce::Rectangle<float> all(0, 0, (float)W, (float)H);
+    if (wantW == 0 || (!sharp.moving && now() - movedAt >= 250)) { wantW = pw; wantH = ph; }
     g.fillAll(FACE);
     g.setImageResamplingQuality(juce::Graphics::mediumResamplingQuality);
     if (fade < 1.0f) {
@@ -766,28 +860,20 @@ void Panel::timerCallback()
         era = target;
         fade = 0.0f;
         fadeStart = 0;
-        art.want(era);
         updateDisplay();
     }
-    if (fade < 1.0f) {
-        if (art.ready(era) && art.ready(fromEra) && art.partsReady(era)) {
-            if (fadeStart == 0) fadeStart = now();
-            float t = juce::jlimit(0.0f, 1.0f, (float)(now() - fadeStart) / 500.0f);
-            fade = t * t * (3.0f - 2.0f * t);
-            if (t >= 1.0f) fade = 1.0f;
-        }
-        repaint();
-        for (auto *k : knobs) k->repaint();
-        for (auto *f : feet) f->repaint();
-        display.repaint();
-    } else {
-        for (auto *k : knobs) if (k->turned()) k->repaint();
+    if (fade >= 1.0f) {
+        std::vector<Knob *> jumped;
+        for (auto *k : knobs) if (k->turned()) { k->repaint(); if (k->isTurning()) jumped.push_back(k); }
+        if (jumped.size() > 3) for (auto *k : jumped) k->settle();        /* (a preset: they jump) */
     }
-    /* the knobs and footswitches traced (a moment after the first window opens): shown */
-    if (art.partsReady(era) != partsShown) {
-        partsShown = !partsShown;
-        for (auto *k : knobs) k->repaint();
-        for (auto *f : feet) f->repaint();
+    needs();
+    if (fade < 1.0f && (fadeStart != 0 || !waiting || enough(era))) {   /* (until the new one can be shown the old one stays) */
+        if (fadeStart == 0) fadeStart = now();
+        float t = juce::jlimit(0.0f, 1.0f, (float)(now() - fadeStart) / 500.0f);
+        fade = t * t * (3.0f - 2.0f * t);
+        if (t >= 1.0f) { fade = 1.0f; for (auto *k : knobs) k->settle(); }
+        repaintAll();
     }
     /* resized and now at rest: the pictures sharp again */
     if (movedAt != 0 && now() - movedAt > 260) { movedAt = 0; repaint(); }
