@@ -7,6 +7,7 @@ raises the version, renames "## Unreleased" to it, builds the downloads into the
 Discord post follow.
 
 ## Unreleased
+- Much less memory: the big pictures of the eras are only unpacked when they are shown (about 180 MB less) <!-- no-announce -->
 
 ## 2.0
 - Fix: closing the window while the save dialog is open no longer crashes the DAW <!-- no-announce -->
