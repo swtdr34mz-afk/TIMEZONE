@@ -209,8 +209,18 @@ bool Art::busy(const void *window)
     auto it = todo.find(window);
     return it != todo.end() && (it->second.making || !it->second.now.empty());
 }
-void Art::forget(const void *window) { std::lock_guard<std::mutex> l(lock); todo.erase(window); }
-bool Art::ready(int era) { return get(era).isValid(); }
+void Art::forget(const void *window)
+{
+    std::lock_guard<std::mutex> l(lock);
+    todo.erase(window);
+    if (todo.empty()) for (auto &i : img) i = {};      /* (no window: the big pictures go, the ones at its size stay) */
+}
+bool Art::ready(int era) { std::lock_guard<std::mutex> l(lock); return there[era]; }
+juce::Image Art::full(int era)
+{
+    if (!get(era).isValid()) decode(era);
+    return get(era);
+}
 juce::Image Art::get(int era) { std::lock_guard<std::mutex> l(lock); return img[era]; }
 juce::Image Art::foot(int era, int i, bool down) { std::lock_guard<std::mutex> l(lock); return feet[era][i * 2 + (down ? 1 : 0)]; }
 juce::Image Art::sized(int era, int w, int h)
@@ -224,11 +234,9 @@ void Art::make(const Item &item)
     const int e = item.era;
     if (item.kind == Item::KNOB) { parts::knob(e, item.i, item.deg); return; }
     if (item.kind == Item::SOON) { parts::knobSoon(e, item.i, item.deg); return; }
+    const bool sizeMissing = item.kind == Item::SIZED && item.w > 0 && item.h > 0 && !sized(e, item.w, item.h).isValid();
     if (!ready(e)) {
         int bytes = 0;
-        const void *data = artData(e, bytes);
-        auto decoded = swtd::soft(juce::ImageFileFormat::loadFrom(data, (size_t)bytes));
-        if (!decoded.isValid()) decoded = swtd::picture(juce::Image::RGB, 64, 40, true);
         juce::Image f[6];
         for (int k = 0; k < 6; k++) {
             const auto name = "foot_" + juce::String(e) + juce::String(k / 2) + juce::String(k % 2) + "_png";
@@ -236,14 +244,31 @@ void Art::make(const Item &item)
         }
         std::lock_guard<std::mutex> l(lock);
         for (int k = 0; k < 6; k++) feet[e][k] = f[k];
-        img[e] = decoded;
+        there[e] = true;
     }
-    if (item.kind == Item::SIZED && item.w > 0 && item.h > 0 && !sized(e, item.w, item.h).isValid()) {
-        auto made = resize(get(e), item.w, item.h);
+    if (sizeMissing) {
+        /* an era's picture is 4500 x 2800, 38 MB unpacked: unpacked only to make the one at the window's size, then let go
+         * again (all five stood in memory as long as the plugin did, 190 MB). Only the section zoom shows it itself (full) */
+        const bool had = get(e).isValid();
+        auto made = resize(had ? get(e) : unpacked(e), item.w, item.h);
         std::lock_guard<std::mutex> l(lock);
         size.push_back({ e, item.w, item.h, made });
         if (size.size() > 6) size.erase(size.begin());
     }
+}
+juce::Image Art::unpacked(int era)
+{
+    int bytes = 0;
+    const void *data = artData(era, bytes);
+    auto im = swtd::soft(juce::ImageFileFormat::loadFrom(data, (size_t)bytes));
+    return im.isValid() ? im : swtd::picture(juce::Image::RGB, 64, 40, true);
+}
+void Art::decode(int era)
+{
+    auto im = unpacked(era);
+    std::lock_guard<std::mutex> l(lock);
+    for (auto &i : img) i = {};                        /* (one at a time) */
+    img[era] = im;
 }
 void Art::run()
 {
@@ -786,7 +811,7 @@ juce::Image &Panel::cached(int e, int w, int h)
     const bool moving = sharp.moving || now() - movedAt < 250;
     if (slot->era == e && slot->img.isValid() && (moving || (slot->img.getWidth() == w && slot->img.getHeight() == h)))
         return slot->img;
-    if (slot->era != e && !waiting && art.ready(e)) art.make({ Art::Item::SIZED, e, 0, 0.0f, w, h });   /* (nothing to show meanwhile) */
+    if (slot->era != e && !waiting && art.get(e).isValid()) art.make({ Art::Item::SIZED, e, 0, 0.0f, w, h });   /* (nothing to show meanwhile) */
     if (clock) art.make({ Art::Item::SIZED, e, 0, 0.0f, w, h });
     auto made = art.sized(e, w, h);
     if (!made.isValid()) {                               /* (on its way: the one it has, stretched) */
@@ -803,10 +828,10 @@ void Panel::paintPicture(juce::Graphics &g, float)
     g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
     const juce::Rectangle<float> all(0, 0, (float)W, (float)H);
     if (fade < 1.0f) {
-        auto a = art.get(fromEra);
+        auto a = art.sized(fromEra, wantW, wantH);      /* (half a second of fading: the one at hand will do) */
         if (a.isValid()) { g.setOpacity(1.0f); g.drawImage(a, all, juce::RectanglePlacement::stretchToFit); }
     }
-    auto b = art.get(era);
+    auto b = art.full(era);
     if (b.isValid()) { g.setOpacity(fade); g.drawImage(b, all, juce::RectanglePlacement::stretchToFit); }
     g.setOpacity(1.0f);
 }

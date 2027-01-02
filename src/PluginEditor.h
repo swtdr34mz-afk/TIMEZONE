@@ -44,7 +44,8 @@ public:
     struct Item { enum Kind { PANEL, SIZED, SOON, KNOB } kind; int era = 0, i = 0; float deg = 0; int w = 0, h = 0; };
     Art();
     ~Art();
-    juce::Image get(int era);                  /* (each null while it is not there yet) */
+    juce::Image get(int era);                  /* an era's whole picture, 4500 wide: only while somebody needs it */
+    juce::Image full(int era);                 /* (unpacked now, if it is not there: for the section zoom) */
     juce::Image foot(int era, int i, bool down);
     juce::Image sized(int era, int w, int h);
     bool ready(int era);
@@ -57,10 +58,13 @@ public:
 private:
     struct Todo { std::vector<Item> now, later; bool making = false; };
     void run();
+    static juce::Image unpacked(int era);
+    void decode(int era);
     std::mutex lock;
     std::condition_variable wake;
     std::map<const void *, Todo> todo;
     juce::Image img[tz_layout::ERAS], feet[tz_layout::ERAS][6];
+    bool there[tz_layout::ERAS] = {};          /* its footswitches, and with them: this era has been asked for */
     struct Sized { int era, w, h; juce::Image img; };
     std::vector<Sized> size;                   /* (the last few, the newest at the end) */
     std::atomic<bool> quit{ false };
